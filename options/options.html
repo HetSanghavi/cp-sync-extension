@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>CP Sync Settings</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="stylesheet" href="../ui/shared.css" />
+    <link rel="stylesheet" href="options.css" />
+  </head>
+  <body>
+    <main>
+      <header>
+        <img src="../icons/icon128.png" alt="" width="44" height="44" />
+        <div>
+          <h1>CP Sync settings</h1>
+          <p class="muted">
+            Pushes every Accepted solution to your GitHub repo, sorted by platform, rating and topic.
+          </p>
+        </div>
+      </header>
+
+      <form id="form" autocomplete="off">
+        <section>
+          <h2>1. Repository</h2>
+          <p class="muted">
+            Create a new <strong>public</strong> repo on GitHub (it can be empty), then enter it here.
+          </p>
+          <label
+            >Repository
+            <input id="repo" placeholder="your-username/dsa-solutions" spellcheck="false" required />
+          </label>
+          <label
+            >Branch <span class="muted">(optional, defaults to the repo's default branch)</span>
+            <input id="branch" placeholder="main" spellcheck="false" />
+          </label>
+        </section>
+
+        <section>
+          <h2>2. GitHub token</h2>
+          <ol class="muted steps">
+            <li>
+              Open
+              <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener"
+                >GitHub → Fine-grained tokens → Generate new token</a
+              >.
+            </li>
+            <li>
+              <em>Repository access</em>: <strong>Only select repositories</strong> → pick the repo above.
+            </li>
+            <li>
+              <em>Permissions → Repository permissions → Contents</em>: <strong>Read and write</strong>.
+            </li>
+            <li>Generate, copy, and paste it here.</li>
+          </ol>
+          <label
+            >Token
+            <input id="token" type="password" placeholder="github_pat_…" spellcheck="false" required />
+          </label>
+          <p class="muted small">Stored only in this browser. It is sent only to api.github.com.</p>
+        </section>
+
+        <section>
+          <h2>3. Platforms</h2>
+          <div class="platforms" id="platforms"></div>
+          <label
+            >Codeforces handle <span class="muted">(optional, normally detected from the page)</span>
+            <input id="cfHandle" placeholder="tourist" spellcheck="false" />
+          </label>
+        </section>
+
+        <div class="actions">
+          <button type="button" id="test">Test connection</button>
+          <button type="submit" class="primary">Save</button>
+        </div>
+        <p id="status" role="status"></p>
+      </form>
+    </main>
+    <script src="options.js"></script>
+  </body>
+</html>

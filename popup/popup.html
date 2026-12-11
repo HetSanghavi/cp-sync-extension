@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>CP Sync</title>
+    <link rel="stylesheet" href="../ui/shared.css" />
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <header>
+      <img src="../icons/icon48.png" alt="" width="28" height="28" />
+      <div class="who">
+        <h1>CP Sync</h1>
+        <a id="repoLink" target="_blank" rel="noopener"></a>
+      </div>
+      <button id="settings" title="Settings" aria-label="Settings">Settings</button>
+    </header>
+
+    <section id="setup" class="card" hidden>
+      <p>Connect a GitHub repository, then every Accepted solution is pushed there automatically.</p>
+      <button id="setupBtn" class="primary">Set up</button>
+    </section>
+
+    <section id="failedBox" class="card warn" hidden>
+      <div>
+        <strong id="failedText"></strong>
+        <div id="failedError" class="muted small"></div>
+      </div>
+      <div class="row">
+        <button id="retryBtn" class="primary">Retry</button>
+        <button id="dismissBtn">Dismiss</button>
+      </div>
+    </section>
+
+    <section id="heldBox" class="card" hidden>
+      <strong id="heldText"></strong>
+      <ul id="heldList"></ul>
+      <p class="muted small">
+        Their contests haven't ended yet, and publishing during a contest breaks the rules. They're pushed
+        automatically afterwards (if Chrome is closed then, as soon as it opens).
+      </p>
+    </section>
+
+    <section id="importBox" class="card" hidden>
+      <strong>Import past solutions</strong>
+      <p id="importText" class="muted small"></p>
+      <button id="importBtn" class="primary" hidden></button>
+    </section>
+
+    <section>
+      <h2>Recent</h2>
+      <ul id="history"></ul>
+      <p id="empty" class="muted small">
+        Nothing yet. Get an Accepted on Codeforces, LeetCode, CodeChef, AtCoder or CSES and it shows up here.
+      </p>
+    </section>
+
+    <script src="popup.js"></script>
+  </body>
+</html>

@@ -1,0 +1,63 @@
+{
+  "manifest_version": 3,
+  "name": "CP Sync — DSA/CP to GitHub",
+  "short_name": "CP Sync",
+  "version": "1.0.0",
+  "description": "Pushes your accepted Codeforces, LeetCode, CodeChef, AtCoder and CSES solutions to GitHub, sorted by platform, rating and topic.",
+  "permissions": ["storage", "alarms"],
+  "host_permissions": ["https://api.github.com/*", "https://kenkoooo.com/*"],
+  "background": {
+    "service_worker": "src/background.js",
+    "type": "module"
+  },
+  "action": {
+    "default_title": "CP Sync",
+    "default_popup": "popup/popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "options_page": "options/options.html",
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://leetcode.com/*", "https://www.codechef.com/*"],
+      "js": ["src/content/hook.js"],
+      "world": "MAIN",
+      "run_at": "document_start"
+    },
+    {
+      "matches": ["https://leetcode.com/*"],
+      "js": ["src/content/common.js", "src/content/leetcode.js"],
+      "run_at": "document_start"
+    },
+    {
+      "matches": ["https://www.codechef.com/*"],
+      "js": ["src/content/common.js", "src/content/codechef.js"],
+      "run_at": "document_start"
+    },
+    {
+      "matches": ["https://codeforces.com/*", "https://*.codeforces.com/*"],
+      "js": ["src/content/common.js", "src/content/codeforces.js"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": ["https://atcoder.jp/*"],
+      "js": ["src/content/common.js", "src/content/atcoder.js"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": ["https://cses.fi/*"],
+      "js": ["src/content/common.js", "src/content/cses.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

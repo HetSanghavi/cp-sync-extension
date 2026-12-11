@@ -1,0 +1,15 @@
+{
+  "name": "cp-sync",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Chrome extension that pushes accepted DSA/CP solutions to GitHub",
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
+  },
+  "devDependencies": {
+    "prettier": "3.7.4"
+  }
+}

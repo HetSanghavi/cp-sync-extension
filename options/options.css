@@ -1,0 +1,99 @@
+main {
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 32px 16px 48px;
+}
+header {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  margin-bottom: 20px;
+}
+header h1 {
+  font-size: 22px;
+  margin: 0;
+}
+header p {
+  margin: 2px 0 0;
+}
+section {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 16px;
+  margin-bottom: 14px;
+  background: var(--bg);
+}
+h2 {
+  font-size: 15px;
+  margin: 0 0 6px;
+}
+section > p {
+  margin: 0 0 10px;
+}
+label {
+  display: block;
+  font-weight: 600;
+  margin-top: 10px;
+}
+label .muted {
+  font-weight: 400;
+}
+input[type='text'],
+input:not([type]),
+input[type='password'] {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+  padding: 7px 10px;
+  font:
+    14px ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+input:focus {
+  outline: 2px solid var(--link);
+  outline-offset: -1px;
+}
+.steps {
+  margin: 0 0 6px;
+  padding-left: 20px;
+}
+.steps li {
+  margin: 2px 0;
+}
+.small {
+  font-size: 12px;
+  margin: 6px 0 0;
+}
+.platforms {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+}
+.platforms label {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin: 0;
+  font-weight: 500;
+}
+.actions {
+  display: flex;
+  gap: 10px;
+  justify-content: flex-end;
+}
+#status {
+  min-height: 1.5em;
+  margin: 12px 0 0;
+}
+#status.ok {
+  color: var(--accent);
+}
+#status.error {
+  color: var(--danger);
+}
