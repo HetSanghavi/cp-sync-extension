@@ -88,6 +88,13 @@ async function render() {
       err.textContent = h.error;
       item.append(err);
     }
+    if (h.note) {
+      // "AI notes added." or "AI notes skipped: <reason>."
+      const note = document.createElement('div');
+      note.className = h.note.startsWith('AI notes skipped') ? 'err' : 'meta';
+      note.textContent = h.note;
+      item.append(note);
+    }
     li.append(dot, item);
     ul.append(li);
   }
@@ -151,6 +158,17 @@ $('dismissBtn').addEventListener('click', async () => {
   await chrome.runtime.sendMessage({ type: 'clearFailed' });
   render();
 });
+// Shown once AI notes are turned on and a repo is set up.
+async function setupPastNotes() {
+  const { token, repo, aiEnabled } = await chrome.storage.local.get(['token', 'repo', 'aiEnabled']);
+  $('pastNotesBox').hidden = !(token && repo && aiEnabled);
+}
+$('pastNotesBtn').addEventListener('click', () => {
+  chrome.tabs.create({ url: chrome.runtime.getURL('notes/notes.html') });
+  window.close();
+});
+
 chrome.storage.onChanged.addListener(render);
 render();
 setupImport();
+setupPastNotes();

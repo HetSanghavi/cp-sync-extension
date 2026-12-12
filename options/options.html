@@ -68,6 +68,48 @@
           </label>
         </section>
 
+        <section>
+          <h2>4. AI notes <span class="muted">(optional)</span></h2>
+          <p class="muted">
+            After each new accepted solution, an AI writes a revision note: your approach and its complexity,
+            how you probably thought about it, and the optimal solution (or, if yours already is, a slower one
+            that still gets AC). It needs the CP Sync AI server running on this computer:
+            <code>cd backend &amp;&amp; npm start</code>.
+          </p>
+          <label class="check"
+            ><input type="checkbox" id="aiEnabled" /> Write AI notes for new accepted solutions</label
+          >
+          <label class="check"
+            ><input type="checkbox" id="aiSkipCodechef" /> Skip CodeChef (its rules ban AI-generated
+            solutions)</label
+          >
+          <label
+            >AI server address
+            <input id="aiUrl" placeholder="http://127.0.0.1:3000" spellcheck="false" />
+          </label>
+          <label
+            >Server secret <span class="muted">(only for a server you've put online)</span>
+            <input id="aiSecret" type="password" spellcheck="false" />
+          </label>
+          <label
+            >Daily AI limit
+            <span class="muted"
+              >(OpenRouter's free models: 50 a day, or 1,000 once you've bought $10 of credit)</span
+            >
+            <input id="aiDailyLimit" type="number" min="1" max="100000" placeholder="50" />
+          </label>
+          <p class="muted small">
+            "AI notes for past problems" stops a few short of this limit, so problems you solve later that day
+            still get notes. The AI's code is not tested by a judge, so check it.
+          </p>
+          <p class="muted small">
+            Privacy: your code and the problem's name and link go to OpenRouter's free AI models, whose
+            providers may log them. Your code is public on GitHub anyway.
+          </p>
+          <div class="actions start"><button type="button" id="testAi">Test AI server</button></div>
+          <p id="aiStatus" class="small" role="status"></p>
+        </section>
+
         <div class="actions">
           <button type="button" id="test">Test connection</button>
           <button type="submit" class="primary">Save</button>

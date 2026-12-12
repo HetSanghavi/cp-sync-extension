@@ -9,7 +9,7 @@
 // A small database (.cp-sync/problems.json) is kept in the repo, and every list is rebuilt
 // from it on each sync, so the lists can never drift out of step with each other.
 
-import { extForLanguage, withHeader } from './languages.js';
+import { extForLanguage, stripHeader, withHeader } from './languages.js';
 import { normalizeTopics } from './topics.js';
 
 export const ROOT = {
@@ -91,8 +91,28 @@ export function solutionPath(sub) {
   return `${ROOT.solutions}/${platformName}/${sanitizeSegment(`${id} - ${sub.name}`)}.${sub.ext}`;
 }
 
+// AI notes sit right next to the solution they're about, one per language:
+// "Solutions/LeetCode/0001 - Two Sum.cpp" -> "Solutions/LeetCode/0001 - Two Sum.cpp.md".
+export function notePath(sub) {
+  return `${solutionPath(sub)}.md`;
+}
+
+// A problem's notes as { ext: path }. An older single path (one notes file per problem) is kept under ''.
+export function notesByLang(entry) {
+  const n = entry?.notes;
+  if (!n) return {};
+  return typeof n === 'string' ? { '': n } : { ...n };
+}
+
+const headerLines = (problemId, name, url) => [`Problem: ${problemId} - ${name}`, `Link: ${url}`];
+
 export function solutionFileContent(sub) {
-  return withHeader(sub.ext, sub.code, [`Problem: ${sub.problemId} - ${sub.name}`, `Link: ${sub.url}`]);
+  return withHeader(sub.ext, sub.code, headerLines(sub.problemId, sub.name, sub.url));
+}
+
+// Your code back from a solution file in the repo (without the "Problem / Link" header we added).
+export function codeFromSolutionFile(entry, ext, text) {
+  return stripHeader(ext, text, headerLines(entry.id, entry.name, entry.url));
 }
 
 function encodePath(path) {
@@ -129,6 +149,7 @@ export function prepareSubmission(raw) {
     language: String(raw.language || ''),
     ext,
     code: String(raw.code),
+    aiNotes: typeof raw.aiNotes === 'string' && raw.aiNotes.trim() ? raw.aiNotes : null,
     // Imported (past) submissions carry their original time so the "Solved" dates are right.
     solvedAt: Number.isFinite(Number(raw.solvedAt)) && Number(raw.solvedAt) > 0 ? Number(raw.solvedAt) : null,
   };
@@ -161,6 +182,12 @@ export function applySubmission(db, sub, now = new Date()) {
   const key = problemKey(sub);
   const existing = db.problems[key];
   const path = solutionPath(sub);
+  const nPath = sub.aiNotes ? notePath(sub) : null;
+  const notes = notesByLang(existing);
+  if (nPath) {
+    notes[sub.ext] = nPath;
+    delete notes['']; // the old one-per-problem notes are replaced by per-language ones
+  }
   const solutions = { ...(existing?.solutions || {}) };
   solutions[sub.ext] = path;
   const hash = hashCode(sub.code);
@@ -174,12 +201,13 @@ export function applySubmission(db, sub, now = new Date()) {
     difficulty: sub.difficulty,
     topics: sub.topics,
     solutions,
+    ...(Object.keys(notes).length ? { notes } : {}),
     codeHash: { ...(existing?.codeHash || {}), [sub.ext]: hash },
     firstSolved: existing?.firstSolved && existing.firstSolved < date ? existing.firstSolved : date,
     lastSolved: sameCode || (existing?.lastSolved || '') > date ? existing.lastSolved : date,
     lastSolvedAt: sameCode || (existing?.lastSolvedAt || '') > at ? existing.lastSolvedAt : at,
   };
-  return { isNewProblem: !existing, solutionPath: path, entry: db.problems[key] };
+  return { isNewProblem: !existing, solutionPath: path, notePath: nPath, entry: db.problems[key] };
 }
 
 // ---------- rendering ----------
@@ -191,11 +219,18 @@ function difficultyCell(p) {
   return p.difficulty == null || p.difficulty === '' ? '—' : esc(p.difficulty);
 }
 
+// "[cpp] · [notes]" for one language; "[cpp] · [cpp notes] · [py] · [py notes]" for several.
 function solutionCell(fromFile, p) {
-  return Object.keys(p.solutions || {})
-    .sort()
-    .map((ext) => `[${ext}](${relLink(fromFile, p.solutions[ext])})`)
-    .join(' · ');
+  const notes = notesByLang(p);
+  const exts = Object.keys(p.solutions || {}).sort();
+  const links = [];
+  for (const ext of exts) {
+    links.push(`[${ext}](${relLink(fromFile, p.solutions[ext])})`);
+    if (notes[ext])
+      links.push(`[${exts.length > 1 ? `${ext} notes` : 'notes'}](${relLink(fromFile, notes[ext])})`);
+  }
+  if (notes['']) links.push(`[notes](${relLink(fromFile, notes[''])})`);
+  return links.join(' · ');
 }
 
 function table(fromFile, problems, { showPlatform }) {
@@ -334,7 +369,10 @@ export function buildFiles(db) {
       `Every accepted solution is pushed here automatically by the CP Sync browser extension.\n\n` +
       `| Platform | Solved |\n|---|--:|\n${statRows}\n| **Total** | **${all.length}** |\n\n` +
       `## Layout\n\n` +
-      `- [\`${ROOT.solutions}/\`](${encodePath(ROOT.solutions)}) — the code for every solved problem, with the problem name and link at the top\n` +
+      `- [\`${ROOT.solutions}/\`](${encodePath(ROOT.solutions)}) — the code for every solved problem, with the problem name and link at the top` +
+      (all.some((p) => Object.keys(notesByLang(p)).length)
+        ? `; next to a solution, a \`.md\` file with the same name holds its AI notes (approach, complexity, optimal or alternative solution)\n`
+        : '\n') +
       `- [\`${ROOT.platforms}/\`](${encodePath(ROOT.platforms)}) — each platform's problems, sorted **By Rating** and **By Topic**\n` +
       `- [\`${ROOT.all}/\`](${encodePath(ROOT.all)}) — every problem, sorted **By Platform** and **By Topic**\n\n` +
       `## Recently solved\n\n${table('README.md', recent, { showPlatform: true })}\n`,

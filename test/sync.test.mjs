@@ -5,7 +5,14 @@ import { createHash } from 'node:crypto';
 
 import { extForLanguage, withHeader } from '../src/lib/languages.js';
 import { normalizeTopics } from '../src/lib/topics.js';
-import { DB_PATH, emptyDb, prepareSubmission, ratingBucket, solutionPath } from '../src/lib/layout.js';
+import {
+  DB_PATH,
+  emptyDb,
+  notePath,
+  prepareSubmission,
+  ratingBucket,
+  solutionPath,
+} from '../src/lib/layout.js';
 import { planImport } from '../src/lib/importplan.js';
 import { commitSubmission, commitSubmissions } from '../src/lib/sync.js';
 
@@ -399,4 +406,204 @@ test('held list: newer copy replaces older, sorted by release time, due items sp
     ['codeforces:1'],
   );
   assert.equal(nextRelease([]), null);
+});
+
+test('aiNotes creates Notes markdown file and links [notes] in tables', async () => {
+  const gh = fakeGitHub({ empty: true });
+  const withNotes = prepareSubmission({
+    ...lc,
+    aiNotes: '# 0001 - Two Sum\n\n## 1. Your Solution (Optimal)\n',
+  });
+  assert.equal(notePath(withNotes), 'Solutions/LeetCode/0001 - Two Sum.py.md');
+  const r = await commitSubmission(gh, '', withNotes, new Date('2026-12-11T10:00:00'));
+  assert.equal(r.changed, true);
+  const files = gh.files();
+  assert.equal(
+    files.get('Solutions/LeetCode/0001 - Two Sum.py.md'),
+    '# 0001 - Two Sum\n\n## 1. Your Solution (Optimal)\n',
+  );
+  assert.match(
+    files.get('README.md'),
+    /\[py\]\(Solutions\/LeetCode\/0001%20-%20Two%20Sum\.py\) · \[notes\]\(Solutions\/LeetCode\/0001%20-%20Two%20Sum\.py\.md\)/,
+  );
+});
+
+test('AI notes: asked only for new code; an identical resubmit makes no AI call and no commit', async () => {
+  const gh = fakeGitHub();
+  const asked = [];
+  const notesFor = async (s) => {
+    asked.push(s.submissionId);
+    return `# notes, version ${asked.length}\n`;
+  };
+  const day = new Date('2026-12-11T10:00:00');
+  const first = prepareSubmission({ ...lc, submissionId: '700' });
+  await commitSubmission(gh, '', first, day, { notesFor });
+  assert.deepEqual(asked, ['700']);
+  assert.equal(gh.files().get('Solutions/LeetCode/0001 - Two Sum.py.md'), '# notes, version 1\n');
+
+  // Same code again, days later: no AI call, notes untouched, nothing to commit.
+  const commitsBefore = gh.commits().size;
+  const again = await commitSubmission(
+    gh,
+    '',
+    prepareSubmission({ ...lc, submissionId: '701' }),
+    new Date('2026-12-20'),
+    { notesFor },
+  );
+  assert.equal(again.changed, false);
+  assert.deepEqual(asked, ['700']);
+  assert.equal(gh.commits().size, commitsBefore);
+  assert.equal(gh.files().get('Solutions/LeetCode/0001 - Two Sum.py.md'), '# notes, version 1\n');
+
+  // Changed code: notes are asked for again and the commit goes through.
+  const changed = await commitSubmission(
+    gh,
+    '',
+    prepareSubmission({ ...lc, submissionId: '702', code: 'class Solution:\n    y = 2\n' }),
+    day,
+    { notesFor },
+  );
+  assert.equal(changed.changed, true);
+  assert.deepEqual(asked, ['700', '702']);
+  assert.equal(gh.files().get('Solutions/LeetCode/0001 - Two Sum.py.md'), '# notes, version 2\n');
+});
+
+test('AI notes: if the AI fails, the solution still goes out and the next identical resubmit fills the notes in', async () => {
+  const gh = fakeGitHub();
+  const r1 = await commitSubmission(gh, '', prepareSubmission({ ...lc, submissionId: '800' }), new Date(), {
+    notesFor: async () => null,
+  });
+  assert.equal(r1.changed, true);
+  assert.ok(gh.files().has('Solutions/LeetCode/0001 - Two Sum.py'));
+  assert.ok(!gh.files().has('Solutions/LeetCode/0001 - Two Sum.py.md'));
+  const r2 = await commitSubmission(gh, '', prepareSubmission({ ...lc, submissionId: '801' }), new Date(), {
+    notesFor: async () => '# late notes\n',
+  });
+  assert.equal(r2.changed, true);
+  assert.equal(gh.files().get('Solutions/LeetCode/0001 - Two Sum.py.md'), '# late notes\n');
+});
+
+test('AI notes are kept per language: a Python solution adds notes instead of replacing the C++ ones', async () => {
+  const gh = fakeGitHub();
+  const notesFor = async (s) => `# notes for ${s.ext}\n`;
+  const cpp = prepareSubmission({
+    ...lc,
+    submissionId: '900',
+    language: 'cpp',
+    ext: 'cpp',
+    code: 'int main(){}',
+  });
+  await commitSubmission(gh, '', cpp, new Date(), { notesFor });
+  await commitSubmission(gh, '', prepareSubmission({ ...lc, submissionId: '901' }), new Date(), { notesFor });
+  const files = gh.files();
+  assert.equal(files.get('Solutions/LeetCode/0001 - Two Sum.cpp.md'), '# notes for cpp\n');
+  assert.equal(files.get('Solutions/LeetCode/0001 - Two Sum.py.md'), '# notes for py\n');
+  assert.match(
+    files.get('All Problems/By Platform/LeetCode.md'),
+    /\[cpp\]\([^)]+\) · \[cpp notes\]\([^)]+\.cpp\.md\) · \[py\]\([^)]+\) · \[py notes\]\([^)]+\.py\.md\)/,
+  );
+});
+
+test('AI notes: an older single notes link (one per problem) still shows, and is replaced by per-language notes', async () => {
+  const { emptyDb: empty, applySubmission, buildFiles } = await import('../src/lib/layout.js');
+  const db = empty();
+  const sub = prepareSubmission({ ...lc, submissionId: '950' });
+  applySubmission(db, sub, new Date());
+  db.problems['leetcode:1'].notes = 'Notes/LeetCode/0001 - Two Sum.md'; // the old format
+  assert.match(
+    buildFiles(db).get('All Problems/By Platform/LeetCode.md'),
+    /\[py\]\([^)]+\) · \[notes\]\([^)]+Two%20Sum\.md\)/,
+  );
+  applySubmission(db, { ...sub, aiNotes: '# new\n' }, new Date());
+  assert.deepEqual(db.problems['leetcode:1'].notes, { py: 'Solutions/LeetCode/0001 - Two Sum.py.md' });
+});
+
+// ---------- AI notes for past problems ----------
+import { stripHeader } from '../src/lib/languages.js';
+import { codeFromSolutionFile } from '../src/lib/layout.js';
+import { commitNotes, notesBacklog } from '../src/lib/sync.js';
+
+test('the code can be recovered exactly from a solution file (header removed)', () => {
+  const lines = ['Problem: 4A - Watermelon', 'Link: https://codeforces.com/problemset/problem/4/A'];
+  const cases = [
+    ['cpp', '#include <bits/stdc++.h>\nint main(){}\n'],
+    ['py', 'print(1)\n'],
+    ['py', '#!/usr/bin/env python3\nprint(1)\n'],
+    ['php', '<?php\necho 1;\n'],
+    ['ml', 'let () = print_int 1\n'],
+    ['txt', 'whatever\n'],
+  ];
+  for (const [ext, code] of cases)
+    assert.equal(stripHeader(ext, withHeader(ext, code, lines), lines), code, ext);
+  assert.equal(stripHeader('cpp', 'no header here\n', lines), 'no header here\n');
+  const entry = { id: '1', name: 'Two Sum', url: 'https://leetcode.com/problems/two-sum/' };
+  const file = withHeader('py', 'class Solution:\n    pass\n', [
+    'Problem: 1 - Two Sum',
+    `Link: ${entry.url}`,
+  ]);
+  assert.equal(codeFromSolutionFile(entry, 'py', file), 'class Solution:\n    pass\n');
+});
+
+test('backlog: every solution without notes, per language, newest first, CodeChef skipped if asked', () => {
+  const db = emptyDb();
+  db.problems = {
+    'codeforces:4A': {
+      platform: 'codeforces',
+      id: '4A',
+      name: 'W',
+      url: 'u',
+      solutions: { cpp: 'S/a.cpp', py: 'S/a.py' },
+      notes: { cpp: 'N/a.cpp.md' },
+      lastSolvedAt: '2026-01-02',
+    },
+    'leetcode:1': {
+      platform: 'leetcode',
+      id: '1',
+      name: 'Two Sum',
+      url: 'u',
+      solutions: { py: 'S/b.py' },
+      lastSolvedAt: '2026-03-01',
+    },
+    'codechef:FLOW001': {
+      platform: 'codechef',
+      id: 'FLOW001',
+      name: 'Add',
+      url: 'u',
+      solutions: { cpp: 'S/c.cpp' },
+      lastSolvedAt: '2026-04-01',
+    },
+  };
+  assert.deepEqual(
+    notesBacklog(db).map((i) => `${i.key}|${i.ext}`),
+    ['leetcode:1|py', 'codeforces:4A|py'],
+  );
+  assert.deepEqual(notesBacklog(db, { skipCodechef: false }).map((i) => i.key)[0], 'codechef:FLOW001');
+});
+
+test('notes for past problems are saved in one commit, with links in the lists', async () => {
+  const gh = fakeGitHub();
+  await commitSubmission(gh, '', cf(), new Date());
+  await commitSubmission(gh, '', lc, new Date());
+  const before = gh.commits().size;
+  const r = await commitNotes(gh, '', [
+    { key: 'codeforces:1850A', ext: 'cpp', markdown: '# cf notes\n' },
+    { key: 'leetcode:1', ext: 'py', markdown: '# lc notes\n' },
+    { key: 'leetcode:999', ext: 'py', markdown: '# not in the repo, ignored\n' },
+  ]);
+  assert.equal(r.changed, true);
+  assert.equal(r.added, 2);
+  assert.equal(gh.commits().size, before + 1);
+  assert.equal(
+    gh.log.at(-1)[1],
+    'Add AI notes for 2 past problems\n\n- Codeforces 1850A - To My Critics (cpp)\n- LeetCode 1 - Two Sum (py)',
+  );
+  const files = gh.files();
+  assert.equal(files.get('Solutions/Codeforces/1850A - To My Critics.cpp.md'), '# cf notes\n');
+  assert.equal(files.get('Solutions/LeetCode/0001 - Two Sum.py.md'), '# lc notes\n');
+  assert.match(
+    files.get('All Problems/By Platform/LeetCode.md'),
+    /\[py\]\([^)]+\) · \[notes\]\([^)]+Two%20Sum\.py\.md\)/,
+  );
+  const again = await commitNotes(gh, '', [{ key: 'leetcode:999', ext: 'py', markdown: 'x' }]);
+  assert.equal(again.changed, false);
 });

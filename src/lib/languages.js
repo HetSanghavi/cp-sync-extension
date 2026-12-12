@@ -126,3 +126,15 @@ export function withHeader(ext, code, lines) {
   }
   return header + '\n' + body;
 }
+
+// The reverse of withHeader: the code as it was submitted. Text without that exact header is returned as is.
+export function stripHeader(ext, text, lines) {
+  const header = commentBlock(ext, lines) + '\n';
+  const body = String(text).replace(/\r\n/g, '\n');
+  const firstLine = body.slice(0, body.indexOf('\n') + 1);
+  if (/^#!/.test(firstLine) || (ext === 'php' && /^\s*<\?php/.test(firstLine))) {
+    const rest = body.slice(firstLine.length);
+    return rest.startsWith(header) ? firstLine + rest.slice(header.length) : body;
+  }
+  return body.startsWith(header) ? body.slice(header.length) : body;
+}

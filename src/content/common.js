@@ -194,7 +194,11 @@
       const res = await chrome.runtime.sendMessage({ type: 'sync', submission: sub });
       if (!res) t.update('No answer from the extension. Reload this page and try again.', 'error');
       else if (res.ok && res.status === 'pushed')
-        t.update(`Pushed ${label}.`, 'ok', { link: res.url, linkText: 'See commit' });
+        t.update(`Pushed ${label}.${res.aiNote ? ` ${res.aiNote}` : ''}`, 'ok', {
+          link: res.url,
+          linkText: 'See commit',
+          timeout: res.aiNote ? 12000 : undefined,
+        });
       else if (res.ok && res.status === 'unchanged')
         t.update(`${label} is already up to date on GitHub.`, 'ok');
       else if (res.ok && res.status === 'held') {

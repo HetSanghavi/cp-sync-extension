@@ -54,7 +54,8 @@ h2 {
   display: flex;
   gap: 8px;
 }
-#importBox p {
+#importBox p,
+#pastNotesBox p {
   margin: 4px 0 8px;
 }
 #heldBox p {

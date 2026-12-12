@@ -1,0 +1,75 @@
+main {
+  max-width: 680px;
+  margin: 0 auto;
+  padding: 32px 16px 48px;
+}
+header {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  margin-bottom: 20px;
+}
+header h1 {
+  font-size: 22px;
+  margin: 0;
+}
+header p {
+  margin: 2px 0 0;
+}
+section {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 16px;
+  margin-bottom: 14px;
+}
+section p {
+  margin: 0 0 8px;
+}
+.row {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  margin: 12px 0;
+}
+.small {
+  font-size: 12px;
+}
+.bar {
+  height: 8px;
+  border-radius: 4px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  overflow: hidden;
+}
+.bar i {
+  display: block;
+  height: 100%;
+  width: 0;
+  background: var(--accent);
+  transition: width 0.3s;
+}
+#status {
+  margin-top: 10px;
+  min-height: 1.5em;
+}
+#status.error {
+  color: var(--danger);
+}
+#status.ok {
+  color: var(--accent);
+}
+#log {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  max-height: 320px;
+  overflow: auto;
+  font-size: 13px;
+}
+#log li {
+  padding: 4px 0;
+  border-bottom: 1px solid var(--border);
+}
+#log li.err {
+  color: var(--danger);
+}

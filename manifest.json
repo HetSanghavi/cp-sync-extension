@@ -5,7 +5,8 @@
   "version": "1.0.0",
   "description": "Pushes your accepted Codeforces, LeetCode, CodeChef, AtCoder and CSES solutions to GitHub, sorted by platform, rating and topic.",
   "permissions": ["storage", "alarms"],
-  "host_permissions": ["https://api.github.com/*", "https://kenkoooo.com/*"],
+  "host_permissions": ["https://api.github.com/*", "https://kenkoooo.com/*", "http://127.0.0.1/*"],
+  "optional_host_permissions": ["https://*/*"],
   "background": {
     "service_worker": "src/background.js",
     "type": "module"

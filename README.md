@@ -1,6 +1,6 @@
 # CP Sync
 
-A Chrome extension that pushes your **accepted** solutions from **Codeforces, LeetCode, CodeChef, AtCoder and CSES** to a public GitHub repo, automatically, the moment the verdict comes in.
+A Chrome extension that pushes your **accepted** solutions from **Codeforces, LeetCode, CodeChef, AtCoder and CSES** to a public GitHub repo, automatically, the moment the verdict comes in. Optionally, a free AI model writes a revision note for each solution (see [AI notes](#ai-notes-optional)).
 
 ## What the GitHub repo looks like
 
@@ -8,6 +8,7 @@ A Chrome extension that pushes your **accepted** solutions from **Codeforces, Le
 README.md                         stats + recently solved
 Solutions/
   Codeforces/1850A - To My Critics.cpp
+  Codeforces/1850A - To My Critics.cpp.md   AI notes for that solution (optional, see "AI notes")
   LeetCode/0001 - Two Sum.py
   CSES/1068 - Weird Algorithm.cpp
   ...
@@ -34,7 +35,7 @@ All Problems/
   // Problem: 1850A - To My Critics
   // Link: https://codeforces.com/problemset/problem/1850/A
   ```
-- **Platforms** and **All Problems** hold lists (Markdown tables) with the problem name + link, plus difficulty, topics, a link to your solution and the date solved.
+- **Platforms** and **All Problems** hold lists (Markdown tables) with the problem name + link, plus difficulty, topics, a link to your solution (and its notes, if any) and the date solved.
 - Each Accepted makes **one commit** that adds the solution and updates every list it belongs in.
 - Topic names are merged across platforms (Codeforces `dp`, LeetCode `Dynamic Programming` and CSES's "Dynamic Programming" section all land in `Dynamic Programming.md`).
 - Solving the same problem in another language keeps both files. Resubmitting identical code makes no commit.
@@ -95,24 +96,77 @@ It goes slowly on purpose so the sites don't see it as heavy traffic: one reques
 | AtCoder    | the list of your submissions on AtCoder Problems; code from atcoder.jp      |
 | CSES       | the problems marked solved on the problem list; code from your result pages |
 
+## AI notes (optional)
+
+With AI notes on, every new accepted solution also gets a revision note, written by a free AI model and saved right next to it (`1850A - To My Critics.cpp` → `1850A - To My Critics.cpp.md`):
+
+- your approach and its time and space complexity
+- **how you probably thought about it**, step by step (reconstructed from your code)
+- the **optimal solution** if yours isn't optimal, or, if yours already is, **a slower solution that still gets AC**
+- a table of other approaches, and key takeaways
+
+The AI's code is **not tested by a judge**. On hard problems (around 1900+ on Codeforces) treat it as a hint, not a verified solution; explaining your own accepted code is far more reliable than writing new code.
+
+### Setting it up
+
+It needs the small AI server in `backend/` running on your computer (Node 20+):
+
+1. Get a free OpenRouter key at [openrouter.ai/settings/keys](https://openrouter.ai/settings/keys).
+2. In `backend/`, copy `.env.example` to `.env` and put the key after `OPENROUTER_API_KEY=`. **Never share or commit `.env`**; `.gitignore` keeps it out of git.
+3. Start the server and leave it running while you solve:
+   ```
+   cd backend
+   npm install    # once
+   npm start
+   ```
+4. In CP Sync settings, section **4. AI notes**: turn it on and click **Test AI server**.
+
+After each Accepted, the toast says _"AI notes added."_ or _"AI notes skipped: …"_ with the reason (for example, the server isn't running). Your solution is always pushed either way. Resubmitting identical code doesn't ask the AI again. **CodeChef is skipped by default**, because its rules ban AI-generated solutions.
+
+### Notes for problems you solved earlier
+
+Once AI notes are on, the popup shows **AI notes for past problems → Open**. That page writes notes for solutions already in your repo, newest first. It reads your code from GitHub, so the coding sites are never contacted. Notes are saved every 5 problems; stopping or closing the tab keeps what's done, and running it again continues.
+
+### Daily limits
+
+| OpenRouter account               | AI requests per day           | Notes for past problems per day      |
+| -------------------------------- | ----------------------------- | ------------------------------------ |
+| Free                             | 50 (and at most 20 a minute)  | about 40 (10 kept for new solutions) |
+| After buying $10 of credit, once | 1,000 (free models stay free) | up to about 990                      |
+
+The count resets at midnight UTC. Set **Daily AI limit** in settings to match your account. The past-problems page stops when it's used up, or when OpenRouter says the limit is reached.
+
+### Safety
+
+- The server listens only on your own computer (`127.0.0.1:3000`), and only the CP Sync extension can use it; web pages and other devices are refused.
+- If you ever run it on the public internet (for example on Vercel), it refuses every request until `CP_SYNC_SECRET` is set in its environment; enter the same value as **Server secret** in settings.
+
 ## Privacy
 
-- The token is stored in this browser only (`chrome.storage.local`) and is sent only to `api.github.com`.
-- Your code is read from the platform pages you are already signed in to, and goes straight to your repo. Nothing else is sent anywhere.
+- The GitHub token is stored in this browser only (`chrome.storage.local`) and is sent only to `api.github.com`.
+- Your code is read from the platform pages you are already signed in to, and goes straight to your repo.
+- **With AI notes on**, your code and the problem's name and link also go to the AI server on your computer, and from there to OpenRouter's free models. Their providers may log or train on what they receive, which matters little, since your code is public on GitHub anyway. The OpenRouter key stays in `backend/.env`.
 
 ## Development
 
-No build step: Chrome loads the files as they are. Node 20+ is only needed for the tests and formatting.
+No build step: Chrome loads the files as they are. Node 20+ is only needed for the tests, formatting and the AI server.
 
 ```
-npm test               # all tests; no network or GitHub account needed
+npm test               # all tests; no network, GitHub account or AI key needed
 npm install            # once, to get Prettier for the next two
 npm run format         # format everything with Prettier
 npm run format:check   # check formatting without changing files
 ```
 
-- `src/background.js` service worker: queue, retries, history, and holding solutions until their contest ends
+- `src/background.js` service worker: queue, retries, history, holding solutions until their contest ends, and AI notes
 - `src/lib/` repo layout (`layout.js`), GitHub client, commit logic, import planning (`importplan.js`), contest hold (`hold.js`), language and topic mapping
 - `src/content/` one script per platform; `common.js` has the shared helpers and the import runner; `hook.js` runs in the page to see LeetCode/CodeChef submit requests
-- `test/` `sync.test.mjs` (layout, commits, import planning), `import-runner.test.mjs` (the import runner), `contest-hold.test.mjs` (holding and releasing contest solutions against a fake GitHub)
+- `notes/` the "AI notes for past problems" page
+- `backend/` the AI server: `server.js` (routes, OpenRouter calls), `guard.js` (who may use it), `prompt.js` (what the AI is asked), `markdown.js` (the note format)
+- `test/`
+  - `sync.test.mjs`: layout, commits, import planning, AI notes in the repo
+  - `import-runner.test.mjs`: the import runner
+  - `contest-hold.test.mjs`: holding and releasing contest solutions against a fake GitHub
+  - `ai-notes.test.mjs`, `past-notes.test.mjs`, `past-notes-page.test.mjs`: AI notes through the background worker and the past-problems page
+  - `backend-guard.test.mjs`, `backend-notes.test.mjs`: the AI server's guard, prompt and note format
 - Folder names (`Solutions`, `Platforms`, `All Problems`) are set in `ROOT` at the top of `src/lib/layout.js`

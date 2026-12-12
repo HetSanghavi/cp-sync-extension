@@ -40,7 +40,8 @@ label .muted {
 }
 input[type='text'],
 input:not([type]),
-input[type='password'] {
+input[type='password'],
+input[type='number'] {
   display: block;
   width: 100%;
   margin-top: 4px;
@@ -75,12 +76,26 @@ input:focus {
   flex-wrap: wrap;
   gap: 8px 18px;
 }
-.platforms label {
+.platforms label,
+label.check {
   display: flex;
   gap: 6px;
   align-items: center;
   margin: 0;
   font-weight: 500;
+}
+label.check {
+  margin-top: 8px;
+}
+.actions.start {
+  justify-content: flex-start;
+  margin-top: 12px;
+}
+#aiStatus.ok {
+  color: var(--accent);
+}
+#aiStatus.error {
+  color: var(--danger);
 }
 .actions {
   display: flex;

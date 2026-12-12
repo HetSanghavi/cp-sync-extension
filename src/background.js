@@ -3,18 +3,239 @@
 import { createGitHub, parseRepo } from './lib/github.js';
 import { HOLD_ALARM, addHeld, nextRelease, splitDue } from './lib/hold.js';
 import { planImport } from './lib/importplan.js';
-import { PLATFORMS, prepareSubmission } from './lib/layout.js';
+import { PLATFORMS, codeFromSolutionFile, prepareSubmission } from './lib/layout.js';
 import {
   ConflictError,
   atcoderDifficulty,
+  commitNotes,
   commitSubmission,
   commitSubmissions,
+  notesBacklog,
   readRepoState,
 } from './lib/sync.js';
 
 const MAX_HISTORY = 40;
 const MAX_SYNCED = 600;
 const MAX_FAILED = 30;
+// ---------- AI notes (optional; settings page section 4) ----------
+
+// 127.0.0.1, not "localhost": the server listens on IPv4 only, and localhost can resolve to IPv6.
+const AI_DEFAULT_URL = 'http://127.0.0.1:3000';
+const AI_TIMEOUT_MS = 60_000; // the server gives up after 50 s
+
+async function aiSettings() {
+  const s = await chrome.storage.local.get([
+    'aiEnabled',
+    'aiUrl',
+    'aiSecret',
+    'aiSkipCodechef',
+    'aiDailyLimit',
+  ]);
+  const limit = Number(s.aiDailyLimit);
+  return {
+    enabled: s.aiEnabled === true,
+    url: String(s.aiUrl || AI_DEFAULT_URL).replace(/\/+$/, ''),
+    secret: s.aiSecret || '',
+    skipCodechef: s.aiSkipCodechef !== false,
+    // OpenRouter's free models: 50 requests a day, or 1,000 after buying $10 of credit.
+    dailyLimit: Number.isFinite(limit) && limit > 0 ? Math.floor(limit) : 50,
+  };
+}
+
+// ---------- daily AI budget ----------
+// OpenRouter counts free-model requests per UTC day. Notes for past problems stop a few short of the
+// limit, so solutions you solve later that day still get notes.
+const utcDay = () => new Date().toISOString().slice(0, 10);
+const reserveFor = (limit) => Math.min(10, Math.floor(limit / 5));
+
+async function aiUsedToday() {
+  const { aiUsage } = await chrome.storage.local.get('aiUsage');
+  return aiUsage?.day === utcDay() ? aiUsage.count : 0;
+}
+
+async function countAiRequests(n) {
+  if (!n) return;
+  const day = utcDay();
+  const { aiUsage } = await chrome.storage.local.get('aiUsage');
+  const count = (aiUsage?.day === day ? aiUsage.count : 0) + n;
+  await chrome.storage.local.set({ aiUsage: { day, count } });
+}
+
+// When the budget resets: next midnight UTC.
+const nextUtcMidnight = () => {
+  const d = new Date();
+  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1);
+};
+
+// Only new solutions get notes: not imported past ones (solvedAt), and not CodeChef unless allowed.
+const aiWanted = (ai, sub) =>
+  ai.enabled && !sub.solvedAt && !(ai.skipCodechef && sub.platform === 'codechef');
+
+function aiHeaders(ai) {
+  // The server refuses requests without X-CP-Sync-Client (web pages can't send it; see backend/guard.js).
+  return {
+    'Content-Type': 'application/json',
+    'X-CP-Sync-Client': 'extension',
+    ...(ai.secret ? { 'X-CP-Sync-Secret': ai.secret } : {}),
+  };
+}
+
+// -> { markdown } on success, { error } with a reason the user can act on otherwise.
+async function fetchAiNotes(sub, ai) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), AI_TIMEOUT_MS);
+  try {
+    const res = await fetch(`${ai.url}/api/analyze`, {
+      method: 'POST',
+      headers: aiHeaders(ai),
+      body: JSON.stringify({
+        platform: sub.platform,
+        platformName: PLATFORMS[sub.platform]?.name || sub.platform,
+        problemId: sub.problemId,
+        name: sub.name,
+        url: sub.url,
+        difficulty: sub.difficulty,
+        topics: sub.topics,
+        language: sub.language,
+        ext: sub.ext,
+        code: sub.code,
+      }),
+      signal: controller.signal,
+    });
+    const data = await res.json().catch(() => null);
+    // The server reports how many OpenRouter requests it used (it may try more than one model).
+    await countAiRequests(
+      Number.isFinite(Number(data?.requestsUsed)) ? Number(data.requestsUsed) : res.ok ? 1 : 0,
+    );
+    if (!res.ok) {
+      return { error: `the AI server said: ${data?.error || `HTTP ${res.status}`}`, status: res.status };
+    }
+    const markdown = data?.success && typeof data.markdown === 'string' ? data.markdown.trim() : '';
+    return markdown ? { markdown: `${markdown}\n` } : { error: 'the AI gave an empty answer' };
+  } catch (err) {
+    if (err?.name === 'AbortError') return { error: `the AI took longer than ${AI_TIMEOUT_MS / 1000} s` };
+    return { error: `couldn't reach the AI server at ${ai.url} (start it with: cd backend && npm start)` };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function testAi({ url, secret }) {
+  const ai = { url: String(url || AI_DEFAULT_URL).replace(/\/+$/, ''), secret: secret || '' };
+  try {
+    const res = await fetch(`${ai.url}/health`, {
+      headers: aiHeaders(ai),
+      signal: AbortSignal.timeout(8000),
+    });
+    const data = await res.json();
+    if (!data?.ok) throw new Error('unexpected answer');
+    if (!data.hasApiKey) {
+      return { ok: false, error: 'The AI server is running, but backend/.env has no OPENROUTER_API_KEY.' };
+    }
+    return { ok: true, model: data.model };
+  } catch {
+    return {
+      ok: false,
+      error: `Couldn't reach the AI server at ${ai.url}. Start it with: cd backend && npm start`,
+    };
+  }
+}
+
+// What happened with notes, for the toast and the popup. Null when the AI wasn't asked.
+const aiNoteText = (outcome) =>
+  !outcome ? null : outcome.markdown ? 'AI notes added.' : `AI notes skipped: ${outcome.error}.`;
+
+// ---------- AI notes for past problems (notes/notes.html) ----------
+// The page drives the run, one solution at a time, so it can show progress and be stopped; the code
+// is read from your GitHub repo, so the coding sites are never contacted.
+
+let defaultBranch = null;
+async function branchOf(gh, config) {
+  if (config.branch) return config.branch;
+  defaultBranch ||= (await gh.getRepo()).default_branch || 'main';
+  return defaultBranch;
+}
+
+async function notesBacklogMsg() {
+  const config = await getConfig();
+  if (!config) return { ok: false, error: NOT_SET_UP };
+  const ai = await aiSettings();
+  try {
+    const { db } = await readRepoState(createGitHub(config), config.branch);
+    return {
+      ok: true,
+      aiEnabled: ai.enabled,
+      skipCodechef: ai.skipCodechef,
+      items: notesBacklog(db, { skipCodechef: ai.skipCodechef }),
+      usedToday: await aiUsedToday(),
+      dailyLimit: ai.dailyLimit,
+      reserve: reserveFor(ai.dailyLimit),
+      resetsAt: nextUtcMidnight(),
+      repo: `${config.owner}/${config.repo}`,
+    };
+  } catch (e) {
+    return { ok: false, error: friendlyError(e) };
+  }
+}
+
+// One solution: read its code from GitHub and ask the AI. `stop` tells the page not to go on.
+async function notesForPastMsg({ item }) {
+  const config = await getConfig();
+  if (!config) return { ok: false, stop: true, error: NOT_SET_UP };
+  const ai = await aiSettings();
+  if (!ai.enabled) return { ok: false, stop: true, error: 'AI notes are turned off in CP Sync settings.' };
+  const used = await aiUsedToday();
+  if (used >= ai.dailyLimit - reserveFor(ai.dailyLimit)) {
+    return {
+      ok: false,
+      stop: true,
+      budget: true,
+      error: `Today's AI budget for past problems is used up (${used} of ${ai.dailyLimit}; ${reserveFor(ai.dailyLimit)} are kept for new solutions).`,
+    };
+  }
+  try {
+    const gh = createGitHub(config);
+    const text = await gh.readFile(item.path, await branchOf(gh, config));
+    if (text == null) return { ok: false, error: 'its solution file is no longer in the repo' };
+    const outcome = await fetchAiNotes(
+      {
+        platform: item.platform,
+        problemId: item.id,
+        name: item.name,
+        url: item.url,
+        difficulty: item.difficulty,
+        topics: item.topics,
+        language: item.ext,
+        ext: item.ext,
+        code: codeFromSolutionFile(item, item.ext, text),
+      },
+      ai,
+    );
+    if (outcome.markdown) return { ok: true, markdown: outcome.markdown };
+    // 429: OpenRouter's limit; 401/403: bad key. Going on would only fail again.
+    return { ok: false, stop: [401, 403, 429].includes(outcome.status), error: outcome.error };
+  } catch (e) {
+    return { ok: false, error: friendlyError(e) };
+  }
+}
+
+async function saveNotesMsg({ notes }) {
+  const config = await getConfig();
+  if (!config) return { ok: false, error: NOT_SET_UP };
+  try {
+    const result = await withRetry(() => commitNotes(createGitHub(config), config.branch, notes || []));
+    if (result.added) {
+      await addHistory({
+        status: 'pushed',
+        title: `AI notes for ${result.added} past problem${result.added === 1 ? '' : 's'}`,
+        url: result.commitUrl || `https://github.com/${config.owner}/${config.repo}`,
+      });
+    }
+    return { ok: true, added: result.added, url: result.commitUrl };
+  } catch (e) {
+    return { ok: false, error: friendlyError(e) };
+  }
+}
 
 // Syncs run one at a time so two quick ACs never race each other on the same branch.
 let chain = Promise.resolve();
@@ -115,6 +336,15 @@ async function releaseHeld() {
       ready.push({ key: h.key, sub, title: h.title });
     } catch {}
   }
+  const ai = await aiSettings();
+  const aiOutcomes = new Map();
+  // AI notes for live solutions held during a contest (made now, after it ended); imported ones get none.
+  const notesFor = async (s) => {
+    if (!aiWanted(ai, s)) return null;
+    const outcome = await fetchAiNotes(s, ai);
+    aiOutcomes.set(s, outcome);
+    return outcome.markdown || null;
+  };
   try {
     let url = null;
     if (ready.length) {
@@ -126,7 +356,7 @@ async function releaseHeld() {
           config.branch,
           ready.map((r) => r.sub),
           new Date(),
-          { message },
+          { message, notesFor },
         ),
       );
       url = result.commitUrl || null;
@@ -142,6 +372,7 @@ async function releaseHeld() {
         platform: r.sub.platform,
         title: `${r.title} (contest ended)`,
         url: url || `https://github.com/${config.owner}/${config.repo}`,
+        note: aiNoteText(aiOutcomes.get(r.sub)),
       });
     await scheduleRelease(left);
   } catch (e) {
@@ -182,12 +413,20 @@ async function syncOne(raw) {
     const sub = prepareSubmission(raw);
     if (sub.platform === 'atcoder' && sub.difficulty == null)
       sub.difficulty = await atcoderDifficulty(sub.problemId);
-
     const gh = createGitHub(config);
+    const ai = await aiSettings();
+    let aiOutcome = null;
+    // Called inside the commit only when this code is new (not for an identical resubmit).
+    const notesFor = aiWanted(ai, sub)
+      ? async (s) => {
+          aiOutcome = await fetchAiNotes(s, ai);
+          return aiOutcome.markdown || null;
+        }
+      : undefined;
     let result;
     for (let attempt = 0; ; attempt++) {
       try {
-        result = await commitSubmission(gh, config.branch, sub);
+        result = await commitSubmission(gh, config.branch, sub, new Date(), { notesFor });
         break;
       } catch (e) {
         if (e instanceof ConflictError && attempt < 3) continue;
@@ -197,6 +436,7 @@ async function syncOne(raw) {
 
     await store.set({ syncedIds: [key, ...syncedIds].slice(0, MAX_SYNCED) });
     await updateFailed((f) => f.filter((x) => submissionKey(x.submission) !== key));
+    const aiNote = aiNoteText(aiOutcome);
     await addHistory({
       status: result.changed ? 'pushed' : 'unchanged',
       platform: raw.platform,
@@ -204,8 +444,9 @@ async function syncOne(raw) {
       url:
         result.commitUrl ||
         `https://github.com/${config.owner}/${config.repo}/blob/${result.branch}/${result.solutionPath.split('/').map(encodeURIComponent).join('/')}`,
+      note: aiNote,
     });
-    return { ok: true, status: result.changed ? 'pushed' : 'unchanged', url: result.commitUrl };
+    return { ok: true, status: result.changed ? 'pushed' : 'unchanged', url: result.commitUrl, aiNote };
   } catch (e) {
     const error = friendlyError(e);
     await updateFailed((f) => [
@@ -410,6 +651,22 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   }
   if (msg?.type === 'testConnection') {
     testConnection(msg).then(sendResponse);
+    return true;
+  }
+  if (msg?.type === 'notesBacklog') {
+    notesBacklogMsg().then(sendResponse);
+    return true;
+  }
+  if (msg?.type === 'notesForPast') {
+    notesForPastMsg(msg).then(sendResponse);
+    return true;
+  }
+  if (msg?.type === 'saveNotes') {
+    enqueue(() => saveNotesMsg(msg)).then(sendResponse);
+    return true;
+  }
+  if (msg?.type === 'testAi') {
+    testAi(msg).then(sendResponse);
     return true;
   }
   if (msg?.type === 'importInfo') {

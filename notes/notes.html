@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>CP Sync: AI notes for past problems</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="stylesheet" href="../ui/shared.css" />
+    <link rel="stylesheet" href="notes.css" />
+  </head>
+  <body>
+    <main>
+      <header>
+        <img src="../icons/icon128.png" alt="" width="44" height="44" />
+        <div>
+          <h1>AI notes for past problems</h1>
+          <p class="muted">
+            Adds AI revision notes to solutions that are already in your GitHub repo. Your code is read from
+            GitHub, so Codeforces, LeetCode and the other sites are never contacted.
+          </p>
+        </div>
+      </header>
+
+      <section>
+        <p id="summary">Checking your repo…</p>
+        <p id="budget" class="muted small"></p>
+        <div class="row">
+          <button id="start" class="primary" disabled>Start</button>
+          <button id="stop" disabled>Stop</button>
+          <a id="settings" href="#" hidden>Open CP Sync settings</a>
+        </div>
+        <div class="bar"><i id="fill"></i></div>
+        <p id="status" role="status"></p>
+        <ul id="log"></ul>
+      </section>
+
+      <p class="muted small">
+        Keep this tab open while it runs, with the AI server running (<code
+          >cd backend &amp;&amp; npm start</code
+        >). Notes are saved to GitHub every 5 problems, so stopping or closing the tab keeps what's done; run
+        it again to continue. The AI's code is not tested by a judge.
+      </p>
+    </main>
+    <script src="notes.js"></script>
+  </body>
+</html>
