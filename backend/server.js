@@ -9,11 +9,11 @@ const app = express();
 const PORT = Number(process.env.PORT) || 3000;
 // Only reachable from this computer, not from other devices on the same Wi-Fi.
 const HOST = process.env.HOST || '127.0.0.1';
-const OPENROUTER_URL = 'https://openrouter.ai/api/v1/chat/completions';
-const DEFAULT_MODEL = process.env.OPENROUTER_MODEL || 'openrouter/free';
-// Backup models, tried if the first one fails. None by default: "openrouter/free" already picks a
-// working free model, and named free models come and go.
-const FALLBACK_MODELS = String(process.env.OPENROUTER_FALLBACK_MODELS || '')
+const NVIDIA_URL = 'https://integrate.api.nvidia.com/v1/chat/completions';
+const DEFAULT_MODEL = process.env.NVIDIA_MODEL || 'nvidia/nemotron-3.5-super-vl-120b-a12b';
+const ENABLE_THINKING = process.env.NVIDIA_ENABLE_THINKING !== 'false';
+// Optional comma-separated backup models, tried if the primary model fails.
+const FALLBACK_MODELS = String(process.env.NVIDIA_FALLBACK_MODELS || '')
   .split(',')
   .map((m) => m.trim())
   .filter(Boolean);
@@ -42,28 +42,34 @@ app.use('/api', (req, res, next) => {
 });
 app.use(express.json({ limit: '1mb' }));
 
-async function callOpenRouter(model, prompt, apiKey, timeoutMs) {
+async function callNvidia(model, prompt, apiKey, timeoutMs) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   let res;
   let text;
   try {
-    res = await fetch(OPENROUTER_URL, {
+    res = await fetch(NVIDIA_URL, {
       method: 'POST',
       signal: controller.signal,
       headers: {
         Authorization: `Bearer ${apiKey}`,
         'Content-Type': 'application/json',
-        'HTTP-Referer': 'http://127.0.0.1:3000',
-        'X-Title': 'CP Sync AI Revision',
+        Accept: 'application/json',
       },
       body: JSON.stringify({
         model,
-        temperature: 0.2,
         messages: [
           { role: 'system', content: SYSTEM_PROMPT },
           { role: 'user', content: prompt },
         ],
+        max_tokens: 16384,
+        temperature: 0.2,
+        top_p: 0.95,
+        seed: 42,
+        stream: false,
+        ...(model.includes('nemotron-3.5-super-vl')
+          ? { chat_template_kwargs: { enable_thinking: ENABLE_THINKING } }
+          : {}),
       }),
     });
     text = await res.text();
@@ -83,12 +89,12 @@ async function callOpenRouter(model, prompt, apiKey, timeoutMs) {
     data = { raw: text };
   }
   if (!res.ok) {
-    const err = new Error(data?.error?.message || `OpenRouter HTTP ${res.status}`);
+    const err = new Error(data?.error?.message || data?.detail || `NVIDIA API HTTP ${res.status}`);
     err.status = res.status;
     throw err;
   }
   const content = data?.choices?.[0]?.message?.content;
-  if (!content) throw new Error('OpenRouter returned an empty response');
+  if (!content) throw new Error('NVIDIA API returned an empty response');
   return content;
 }
 
@@ -96,17 +102,17 @@ app.get('/health', (_req, res) => {
   res.json({
     ok: true,
     model: DEFAULT_MODEL,
-    hasApiKey: Boolean(process.env.OPENROUTER_API_KEY),
+    hasApiKey: Boolean(process.env.NVIDIA_API_KEY),
   });
 });
 
 app.post('/api/analyze', async (req, res) => {
-  const apiKey = (process.env.OPENROUTER_API_KEY || '').trim();
+  const apiKey = (process.env.NVIDIA_API_KEY || '').trim();
   if (!apiKey) {
     return res.status(500).json({
       success: false,
       requestsUsed: 0,
-      error: 'OPENROUTER_API_KEY is missing in backend/.env',
+      error: 'NVIDIA_API_KEY is missing in backend/.env',
     });
   }
 
@@ -132,7 +138,7 @@ app.post('/api/analyze', async (req, res) => {
     if (left < 5000) break; // not enough time for another model to answer
     try {
       requestsUsed++;
-      const rawContent = await callOpenRouter(model, prompt, apiKey, Math.min(PER_MODEL_MS, left));
+      const rawContent = await callNvidia(model, prompt, apiKey, Math.min(PER_MODEL_MS, left));
       const analysis = extractJson(rawContent);
       const markdown = formatRevisionMarkdown(problem, analysis);
       console.log(`[AI] Done (${model}, isOptimal=${Boolean(analysis.isOptimal)})`);
@@ -146,8 +152,6 @@ app.post('/api/analyze', async (req, res) => {
     } catch (err) {
       lastErr = err;
       console.warn(`[AI] Model ${model} failed:`, err?.message || err);
-      // Bad key: other models won't help. Rate limit: all free models share one daily quota, and
-      // failed attempts count against it, so trying more models would only use it up faster.
       if ([401, 403, 429].includes(err.status)) break;
     }
   }
@@ -155,7 +159,7 @@ app.post('/api/analyze', async (req, res) => {
   const status = [401, 403, 429, 504].includes(lastErr?.status) ? lastErr.status : 502;
   const error =
     status === 429
-      ? 'OpenRouter limit reached (free models: 20 a minute, 50 a day, or 1,000 a day after buying $10 of credit). Try again later.'
+      ? 'NVIDIA NIM rate limit reached. Wait a moment and try again.'
       : lastErr?.message || 'AI analysis failed';
   return res.status(status).json({ success: false, requestsUsed, error });
 });

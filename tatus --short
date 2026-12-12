@@ -1,0 +1,45 @@
+warning: in the working copy of 'README.md', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'backend/.env.example', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'backend/markdown.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'backend/server.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'manifest.json', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'options/options.css', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'options/options.html', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'options/options.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'popup/popup.css', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'popup/popup.html', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'popup/popup.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/background.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/content/common.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/lib/languages.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/lib/layout.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/lib/sync.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'test/sync.test.mjs', LF will be replaced by CRLF the next time Git touches it
+M	README.md
+D	TEMP_STATUS.md
+M	backend/.env.example
+D	backend/guard.js
+M	backend/markdown.js
+D	backend/prompt.js
+M	backend/server.js
+M	manifest.json
+D	notes/notes.css
+D	notes/notes.html
+D	notes/notes.js
+M	options/options.css
+M	options/options.html
+M	options/options.js
+M	popup/popup.css
+M	popup/popup.html
+M	popup/popup.js
+M	src/background.js
+M	src/content/common.js
+M	src/lib/languages.js
+M	src/lib/layout.js
+M	src/lib/sync.js
+D	test/ai-notes.test.mjs
+D	test/backend-guard.test.mjs
+D	test/backend-notes.test.mjs
+D	test/past-notes-page.test.mjs
+D	test/past-notes.test.mjs
+M	test/sync.test.mjs
