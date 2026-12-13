@@ -1,5 +1,6 @@
 // The background worker's contest hold, end to end: chrome.* is stubbed and GitHub is faked behind fetch.
-// Covers: holding a running-contest AC, normal pushes, mixed import batches, the release alarm, and retry on failure.
+// Covers: holding a running-contest AC, normal pushes, mixed import batches, the release alarm, retry on failure,
+// GitHub requests skipping the browser cache, and an import GitHub keeps refusing.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 
@@ -164,3 +165,29 @@ await settle();
 assert.equal(data.held.length, 1, 'kept');
 assert.ok(alarms['cp-sync-release-held'] > Date.now() + 14 * 60_000, 'retry scheduled ~15 min later');
 globalThis.fetch = realFetch;
+
+// 6) every GitHub request skips the browser cache (GitHub allows 60 s), so the next commit always builds
+//    on the branch as it is now, not on a cached old head ("Update is not a fast forward")
+const cacheModes = [];
+globalThis.fetch = async (url, init = {}) => {
+  if (new URL(url).host === 'api.github.com') cacheModes.push(init.cache);
+  return realFetch(url, init);
+};
+r = await send({ type: 'sync', submission: sub('72') });
+assert.equal(r.status, 'pushed');
+assert.ok(cacheModes.length && cacheModes.every((c) => c === 'no-store'), `cache modes: ${cacheModes}`);
+
+// 7) an import GitHub keeps refusing says to run it again and marks nothing as done; the next run pushes it
+globalThis.fetch = async (url, init = {}) =>
+  init.method === 'PATCH' && new URL(url).pathname.endsWith('/git/refs/heads/main')
+    ? json(422, { message: 'Update is not a fast forward' })
+    : realFetch(url, init);
+const batch73 = { type: 'syncBatch', platform: 'codeforces', submissions: [sub('73', { solvedAt: 1.6e12 })] };
+r = await send(batch73);
+assert.equal(r.ok, false);
+assert.equal(r.error, 'Update is not a fast forward. Run the import again; it continues where it stopped.');
+assert.equal(data.history[0].error, r.error);
+assert.ok(!data.syncedIds.includes('codeforces:73'));
+globalThis.fetch = realFetch;
+r = await send(batch73);
+assert.equal(r.pushed, 1, 'running the import again pushes it');

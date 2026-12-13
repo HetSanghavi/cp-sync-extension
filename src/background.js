@@ -558,7 +558,8 @@ async function syncBatch({ platform, submissions }) {
     });
     return { ok: true, pushed: n, held: later.length, invalid, url: result.commitUrl };
   } catch (e) {
-    const error = friendlyError(e);
+    // Nothing from this batch was marked as done, so running the import again picks it up.
+    const error = `${friendlyError(e).replace(/\.?$/, '.')} Run the import again; it continues where it stopped.`;
     await addHistory({ status: 'error', platform, title: `Import of ${n} ${name} solutions`, error });
     return { ok: false, error };
   }

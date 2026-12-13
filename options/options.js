@@ -94,10 +94,32 @@ async function load() {
   }
 }
 
+// Asks the background worker. If it doesn't answer (for example, Chrome still runs an older copy of
+// CP Sync until the extension is reloaded), say so instead of staying on "Checking…" forever.
+async function askBackground(msg, ms) {
+  const noAnswer = {
+    ok: false,
+    error:
+      "CP Sync's background didn't answer. Reload CP Sync in chrome://extensions (the ↻ button on its card), then try again.",
+  };
+  let timer;
+  try {
+    const r = await Promise.race([
+      chrome.runtime.sendMessage(msg),
+      new Promise((done) => (timer = setTimeout(() => done(null), ms))),
+    ]);
+    return r && typeof r === 'object' ? r : noAnswer;
+  } catch {
+    return noAnswer;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function test() {
   const { repo, token } = readForm();
   setStatus('Checking…');
-  const r = await chrome.runtime.sendMessage({ type: 'testConnection', repo, token });
+  const r = await askBackground({ type: 'testConnection', repo, token }, 30_000);
   if (!r.ok) return (setStatus(r.error, 'error'), false);
   const notes = [`Connected to ${r.fullName} (default branch: ${r.defaultBranch}).`];
   if (r.private)
@@ -113,7 +135,8 @@ async function testAi() {
   if (!(await allowAiOrigin(aiUrl)))
     return setAiStatus(`CP Sync wasn't allowed to contact ${aiUrl}.`, 'error');
   setAiStatus('Checking…');
-  const r = await chrome.runtime.sendMessage({ type: 'testAi', url: aiUrl, secret: aiSecret });
+  // The background gives up on the server after 8 s, so 15 s means the background itself didn't answer.
+  const r = await askBackground({ type: 'testAi', url: aiUrl, secret: aiSecret }, 15_000);
   setAiStatus(
     r.ok ? `The AI server at ${aiUrl} is running (model: ${r.model}).` : r.error,
     r.ok ? 'ok' : 'error',

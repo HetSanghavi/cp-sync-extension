@@ -33,6 +33,9 @@ export function createGitHub({ token, owner, repo, fetchImpl = fetch }) {
   async function req(method, path, body, accept = 'application/vnd.github+json') {
     const res = await fetchImpl(base + path, {
       method,
+      // GitHub lets browsers cache its answers for 60 s. A cached branch head would make the next commit
+      // (a retry, the next import batch, a second Accepted) build on an old commit: "not a fast forward".
+      cache: 'no-store',
       headers: {
         Authorization: `Bearer ${token}`,
         Accept: accept,

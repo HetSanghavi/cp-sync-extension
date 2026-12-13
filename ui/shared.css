@@ -10,6 +10,10 @@
   --link: #0969da;
   color-scheme: light dark;
 }
+/* "hidden" must win over a page's own display rule (e.g. the popup's .card.warn is display: flex). */
+[hidden] {
+  display: none !important;
+}
 @media (prefers-color-scheme: dark) {
   :root {
     --bg: #0d1117;
