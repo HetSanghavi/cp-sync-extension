@@ -131,7 +131,7 @@ app.post('/api/analyze', async (req, res) => {
   console.log(`[AI] Analyzing ${problem.platformName || problem.platform} ${problem.problemId} - ${problem.name}...`);
 
   let lastErr = null;
-  // Every model tried counts against OpenRouter's daily limit; the extension keeps a tally.
+  // Every model tried counts as one request; the extension keeps a daily tally.
   let requestsUsed = 0;
   for (const model of modelsToTry) {
     const left = deadline - Date.now();

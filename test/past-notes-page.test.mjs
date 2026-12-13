@@ -112,11 +112,11 @@ assert.equal(r.kind, 'ok');
 
 // the background says stop (e.g. the daily limit): stops at once, keeps what was written
 r = await runPage(items(10), (_it, n) =>
-  n === 4 ? { ok: false, stop: true, error: 'OpenRouter limit reached' } : okAnswer(),
+  n === 4 ? { ok: false, stop: true, error: 'NVIDIA rate limit reached' } : okAnswer(),
 );
 assert.equal(r.asked, 4);
 assert.deepEqual(r.saves, [3]);
-assert.match(r.status, /^Added notes for 3 solutions; 1 failed\. OpenRouter limit reached$/);
+assert.match(r.status, /^Added notes for 3 solutions; 1 failed\. NVIDIA rate limit reached$/);
 assert.equal(r.kind, 'error');
 
 // 3 failures in a row: gives up

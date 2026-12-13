@@ -3,7 +3,7 @@
 
 const $ = (id) => document.getElementById(id);
 const SAVE_EVERY = 5;
-const MIN_GAP_MS = 3500; // OpenRouter's free models allow 20 requests a minute
+const MIN_GAP_MS = 3500; // at most ~17 notes a minute, well under NVIDIA's free limit (about 40 a minute)
 const NAMES = {
   codeforces: 'Codeforces',
   leetcode: 'LeetCode',

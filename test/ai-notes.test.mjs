@@ -133,9 +133,9 @@ assert.match(
 assert.match(data.history[0].note, /^AI notes skipped/);
 
 // 5) the server reports a problem (e.g. the free daily limit): its message is passed on
-ai = () => json(429, { success: false, error: 'OpenRouter limit reached' });
+ai = () => json(429, { success: false, error: 'NVIDIA rate limit reached' });
 r = await send({ type: 'sync', submission: sub({ code: 'int main(){ return 2; }' }) });
-assert.equal(r.aiNote, 'AI notes skipped: the AI server said: OpenRouter limit reached.');
+assert.equal(r.aiNote, 'AI notes skipped: the AI server said: NVIDIA rate limit reached.');
 
 // 6) CodeChef is skipped unless allowed
 ai = () => json(200, { success: true, markdown: '# CodeChef notes\n' });
@@ -164,13 +164,13 @@ assert.equal(aiCalls.at(-1).url, 'https://ai.example.com/api/analyze');
 assert.equal(aiCalls.at(-1).headers['X-CP-Sync-Secret'], 'shh');
 
 // 8) "Test AI server" in settings
-ai = () => json(200, { ok: true, model: 'openrouter/free', hasApiKey: true });
+ai = () => json(200, { ok: true, model: 'nvidia/nemotron-3.5-super-vl-120b-a12b', hasApiKey: true });
 assert.deepEqual(await send({ type: 'testAi', url: 'http://127.0.0.1:3000' }), {
   ok: true,
-  model: 'openrouter/free',
+  model: 'nvidia/nemotron-3.5-super-vl-120b-a12b',
 });
-ai = () => json(200, { ok: true, model: 'openrouter/free', hasApiKey: false });
-assert.match((await send({ type: 'testAi', url: 'http://127.0.0.1:3000' })).error, /no OPENROUTER_API_KEY/);
+ai = () => json(200, { ok: true, model: 'nvidia/nemotron-3.5-super-vl-120b-a12b', hasApiKey: false });
+assert.match((await send({ type: 'testAi', url: 'http://127.0.0.1:3000' })).error, /no NVIDIA_API_KEY/);
 ai = () => Promise.reject(new TypeError('fetch failed'));
 assert.match(
   (await send({ type: 'testAi', url: 'http://127.0.0.1:3000' })).error,

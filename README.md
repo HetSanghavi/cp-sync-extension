@@ -109,17 +109,25 @@ The AI's code is **not tested by a judge**. On hard problems (around 1900+ on Co
 
 ### Setting it up
 
-It needs the small AI server in `backend/` running on your computer (Node 20+):
+It needs the small AI server in `backend/` running on your computer (Node 20+). The server uses NVIDIA's AI API.
 
-1. Get a free OpenRouter key at [openrouter.ai/settings/keys](https://openrouter.ai/settings/keys).
-2. In `backend/`, copy `.env.example` to `.env` and put the key after `OPENROUTER_API_KEY=`. **Never share or commit `.env`**; `.gitignore` keeps it out of git.
+1. Get a free NVIDIA API key (it starts with `nvapi-`) at [build.nvidia.com](https://build.nvidia.com).
+2. In `backend/`, copy `.env.example` to `.env` and put the key after `NVIDIA_API_KEY=`. **Never share or commit `.env`**; `.gitignore` keeps it out of git. The other settings in `.env`:
+   - `NVIDIA_MODEL`: the AI model (default `nvidia/nemotron-3.5-super-vl-120b-a12b`).
+   - `NVIDIA_ENABLE_THINKING`: `true` (the default) lets the model think before it answers, which is slower. `false` answers in about 4 seconds, handy for a big batch of past problems, and is the fix if notes fail with _"took longer than 45 s"_.
+   - `NVIDIA_FALLBACK_MODELS` (optional): backup models, comma-separated, tried if the first one fails, for example `poolside/laguna-xs-2.1`.
 3. Start the server and leave it running while you solve:
    ```
    cd backend
    npm install    # once
    npm start
    ```
-4. In CP Sync settings, section **4. AI notes**: turn it on and click **Test AI server**.
+   After changing `.env`, restart it: `Ctrl+C`, then `npm start`.
+4. In CP Sync settings, section **4. AI notes**:
+   - turn on **Write AI notes for new accepted solutions**
+   - set **Daily AI limit**, for example to 500 (see [Daily limits](#daily-limits))
+   - click **Test AI server**, then **Save**
+5. Submit a problem, or open the popup → **AI notes for past problems**.
 
 After each Accepted, the toast says _"AI notes added."_ or _"AI notes skipped: …"_ with the reason (for example, the server isn't running). Your solution is always pushed either way. Resubmitting identical code doesn't ask the AI again. **CodeChef is skipped by default**, because its rules ban AI-generated solutions.
 
@@ -129,12 +137,9 @@ Once AI notes are on, the popup shows **AI notes for past problems → Open**. T
 
 ### Daily limits
 
-| OpenRouter account               | AI requests per day           | Notes for past problems per day      |
-| -------------------------------- | ----------------------------- | ------------------------------------ |
-| Free                             | 50 (and at most 20 a minute)  | about 40 (10 kept for new solutions) |
-| After buying $10 of credit, once | 1,000 (free models stay free) | up to about 990                      |
+NVIDIA's free tier limits how fast you send requests (users report about 40 a minute; NVIDIA doesn't publish a fixed number, and it can vary by model), not how many you send per day. The past-problems page sends one request at a time, which stays under that.
 
-The count resets at midnight UTC. Set **Daily AI limit** in settings to match your account. The past-problems page stops when it's used up, or when OpenRouter says the limit is reached.
+**Daily AI limit** in settings is your own cap, counted by the extension (default 50; the count resets at midnight UTC). The past-problems page keeps up to 10 of it for problems you solve later that day, so with 50 it stops after about 40 notes. Before writing notes for a big backlog, raise it, for example to 500. The page also stops if NVIDIA says its rate limit is reached; wait a minute and run it again.
 
 ### Safety
 
@@ -145,7 +150,7 @@ The count resets at midnight UTC. Set **Daily AI limit** in settings to match yo
 
 - The GitHub token is stored in this browser only (`chrome.storage.local`) and is sent only to `api.github.com`.
 - Your code is read from the platform pages you are already signed in to, and goes straight to your repo.
-- **With AI notes on**, your code and the problem's name and link also go to the AI server on your computer, and from there to OpenRouter's free models. Their providers may log or train on what they receive, which matters little, since your code is public on GitHub anyway. The OpenRouter key stays in `backend/.env`.
+- **With AI notes on**, your code and the problem's name and link also go to the AI server on your computer, and from there to NVIDIA's AI API. NVIDIA may log what it receives, which matters little, since your code is public on GitHub anyway. The NVIDIA key stays in `backend/.env`.
 
 ## Development
 
@@ -162,7 +167,7 @@ npm run format:check   # check formatting without changing files
 - `src/lib/` repo layout (`layout.js`), GitHub client, commit logic, import planning (`importplan.js`), contest hold (`hold.js`), language and topic mapping
 - `src/content/` one script per platform; `common.js` has the shared helpers and the import runner; `hook.js` runs in the page to see LeetCode/CodeChef submit requests
 - `notes/` the "AI notes for past problems" page
-- `backend/` the AI server: `server.js` (routes, OpenRouter calls), `guard.js` (who may use it), `prompt.js` (what the AI is asked), `markdown.js` (the note format)
+- `backend/` the AI server: `server.js` (routes, NVIDIA API calls), `guard.js` (who may use it), `prompt.js` (what the AI is asked), `markdown.js` (the note format)
 - `test/`
   - `sync.test.mjs`: layout, commits, import planning, AI notes in the repo
   - `import-runner.test.mjs`: the import runner

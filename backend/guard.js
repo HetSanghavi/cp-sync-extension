@@ -1,5 +1,5 @@
 // Decides who may use this server. Only the CP Sync extension should: any website you have open
-// could otherwise send your code here and use up your OpenRouter quota.
+// could otherwise send your code here and use up your NVIDIA API quota.
 //
 // - Web pages always send an "Origin" header they can't fake; anything that isn't an extension
 //   origin (chrome-extension://<32 letters a-p>) is refused.

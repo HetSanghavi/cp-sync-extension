@@ -1,5 +1,5 @@
 // "AI notes for past problems" through the real background worker: the backlog, reading code from
-// GitHub, the daily budget, stopping on OpenRouter's limit, and saving notes in one commit.
+// GitHub, the daily budget, stopping on NVIDIA's rate limit, and saving notes in one commit.
 // chrome.* is stubbed; GitHub and the AI server are faked behind fetch.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -151,12 +151,12 @@ assert.equal(commitLog.at(-1), 'Add AI notes for 1 past problem');
 assert.equal(files().get('Solutions/Codeforces/3A - Problem 3.cpp.md'), '# AI notes\n');
 assert.equal((await send({ type: 'notesBacklog' })).items.length, 2);
 
-// 5) OpenRouter's limit: the page is told to stop, and every model the server tried is counted
-ai = () => json(429, { success: false, error: 'OpenRouter limit reached', requestsUsed: 1 });
+// 5) NVIDIA's rate limit: the page is told to stop, and every model the server tried is counted
+ai = () => json(429, { success: false, error: 'NVIDIA rate limit reached', requestsUsed: 1 });
 r = await send({ type: 'notesForPast', item: b.items[1] });
 assert.equal(r.ok, false);
 assert.equal(r.stop, true);
-assert.match(r.error, /OpenRouter limit reached/);
+assert.match(r.error, /NVIDIA rate limit reached/);
 assert.equal((await send({ type: 'notesBacklog' })).usedToday, 2);
 
 // 6) an ordinary failure doesn't stop the run

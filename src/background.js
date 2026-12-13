@@ -37,14 +37,14 @@ async function aiSettings() {
     url: String(s.aiUrl || AI_DEFAULT_URL).replace(/\/+$/, ''),
     secret: s.aiSecret || '',
     skipCodechef: s.aiSkipCodechef !== false,
-    // OpenRouter's free models: 50 requests a day, or 1,000 after buying $10 of credit.
+    // Your own cap. NVIDIA's free tier limits requests per minute (about 40), not per day.
     dailyLimit: Number.isFinite(limit) && limit > 0 ? Math.floor(limit) : 50,
   };
 }
 
 // ---------- daily AI budget ----------
-// OpenRouter counts free-model requests per UTC day. Notes for past problems stop a few short of the
-// limit, so solutions you solve later that day still get notes.
+// AI requests are counted per UTC day against the Daily AI limit setting. Notes for past problems stop a
+// few short of the limit, so solutions you solve later that day still get notes.
 const utcDay = () => new Date().toISOString().slice(0, 10);
 const reserveFor = (limit) => Math.min(10, Math.floor(limit / 5));
 
@@ -103,7 +103,7 @@ async function fetchAiNotes(sub, ai) {
       signal: controller.signal,
     });
     const data = await res.json().catch(() => null);
-    // The server reports how many OpenRouter requests it used (it may try more than one model).
+    // The server reports how many NVIDIA requests it used (it may try more than one model).
     await countAiRequests(
       Number.isFinite(Number(data?.requestsUsed)) ? Number(data.requestsUsed) : res.ok ? 1 : 0,
     );
@@ -130,7 +130,7 @@ async function testAi({ url, secret }) {
     const data = await res.json();
     if (!data?.ok) throw new Error('unexpected answer');
     if (!data.hasApiKey) {
-      return { ok: false, error: 'The AI server is running, but backend/.env has no OPENROUTER_API_KEY.' };
+      return { ok: false, error: 'The AI server is running, but backend/.env has no NVIDIA_API_KEY.' };
     }
     return { ok: true, model: data.model };
   } catch {
@@ -212,7 +212,7 @@ async function notesForPastMsg({ item }) {
       ai,
     );
     if (outcome.markdown) return { ok: true, markdown: outcome.markdown };
-    // 429: OpenRouter's limit; 401/403: bad key. Going on would only fail again.
+    // 429: NVIDIA's rate limit; 401/403: bad key. Going on would only fail again.
     return { ok: false, stop: [401, 403, 429].includes(outcome.status), error: outcome.error };
   } catch (e) {
     return { ok: false, error: friendlyError(e) };
