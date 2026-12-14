@@ -114,7 +114,7 @@ It needs the small AI server in `backend/` running on your computer (Node 20+). 
 1. Get a free NVIDIA API key (it starts with `nvapi-`) at [build.nvidia.com](https://build.nvidia.com).
 2. In `backend/`, copy `.env.example` to `.env` and put the key after `NVIDIA_API_KEY=`. **Never share or commit `.env`**; `.gitignore` keeps it out of git. The other settings in `.env`:
    - `NVIDIA_MODEL`: the AI model (default `nvidia/nemotron-3.5-super-vl-120b-a12b`).
-   - `NVIDIA_ENABLE_THINKING`: `true` (the default) lets the model think before it answers, which is slower. `false` answers in about 4 seconds, handy for a big batch of past problems, and is the fix if notes fail with _"took longer than 45 s"_.
+   - `NVIDIA_ENABLE_THINKING`: `false` (the default) answers in about 4–8 seconds (great for medium/hard problems and big backfills). Set to `true` for extra reasoning before answering; if it hits the 30 s limit it automatically retries fast mode (`false`).
    - `NVIDIA_FALLBACK_MODELS` (optional): backup models, comma-separated, tried if the first one fails, for example `poolside/laguna-xs-2.1`.
 3. Start the server and leave it running while you solve:
    ```

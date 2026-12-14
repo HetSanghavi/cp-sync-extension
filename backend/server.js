@@ -11,16 +11,17 @@ const PORT = Number(process.env.PORT) || 3000;
 const HOST = process.env.HOST || '127.0.0.1';
 const NVIDIA_URL = 'https://integrate.api.nvidia.com/v1/chat/completions';
 const DEFAULT_MODEL = process.env.NVIDIA_MODEL || 'nvidia/nemotron-3.5-super-vl-120b-a12b';
-const ENABLE_THINKING = process.env.NVIDIA_ENABLE_THINKING !== 'false';
+const ENABLE_THINKING = process.env.NVIDIA_ENABLE_THINKING === 'true';
 // Optional comma-separated backup models, tried if the primary model fails.
 const FALLBACK_MODELS = String(process.env.NVIDIA_FALLBACK_MODELS || '')
   .split(',')
   .map((m) => m.trim())
   .filter(Boolean);
 
-// The extension waits up to 60 s for notes, so everything here must be done within 50 s.
-const TOTAL_BUDGET_MS = 50_000;
-const PER_MODEL_MS = 45_000;
+// The extension waits up to 60 s for notes, so everything here must be done within 55 s.
+// Each attempt gets at most 30 s so a fast fallback still has ~25 s to finish.
+const TOTAL_BUDGET_MS = 55_000;
+const PER_MODEL_MS = 30_000;
 
 // CORS headers go only to the extension, so no web page can read answers or send the custom headers
 // below. The guard then refuses anything that isn't the extension (see guard.js).
@@ -42,7 +43,7 @@ app.use('/api', (req, res, next) => {
 });
 app.use(express.json({ limit: '1mb' }));
 
-async function callNvidia(model, prompt, apiKey, timeoutMs) {
+async function callNvidia(model, prompt, apiKey, timeoutMs, thinking) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   let res;
@@ -68,7 +69,7 @@ async function callNvidia(model, prompt, apiKey, timeoutMs) {
         seed: 42,
         stream: false,
         ...(model.includes('nemotron-3.5-super-vl')
-          ? { chat_template_kwargs: { enable_thinking: ENABLE_THINKING } }
+          ? { chat_template_kwargs: { enable_thinking: thinking } }
           : {}),
       }),
     });
@@ -126,22 +127,28 @@ app.post('/api/analyze', async (req, res) => {
   }
 
   const prompt = buildPrompt(problem);
-  const modelsToTry = [...new Set([DEFAULT_MODEL, ...FALLBACK_MODELS])];
+  const attempts = [{ model: DEFAULT_MODEL, thinking: ENABLE_THINKING }];
+  if (ENABLE_THINKING && DEFAULT_MODEL.includes('nemotron-3.5-super-vl')) {
+    attempts.push({ model: DEFAULT_MODEL, thinking: false });
+  }
+  for (const fb of FALLBACK_MODELS) {
+    if (fb !== DEFAULT_MODEL) attempts.push({ model: fb, thinking: false });
+  }
   const deadline = Date.now() + TOTAL_BUDGET_MS;
   console.log(`[AI] Analyzing ${problem.platformName || problem.platform} ${problem.problemId} - ${problem.name}...`);
 
   let lastErr = null;
   // Every model tried counts as one request; the extension keeps a daily tally.
   let requestsUsed = 0;
-  for (const model of modelsToTry) {
+  for (const { model, thinking } of attempts) {
     const left = deadline - Date.now();
-    if (left < 5000) break; // not enough time for another model to answer
+    if (left < 5000) break; // not enough time for another attempt to answer
     try {
       requestsUsed++;
-      const rawContent = await callNvidia(model, prompt, apiKey, Math.min(PER_MODEL_MS, left));
+      const rawContent = await callNvidia(model, prompt, apiKey, Math.min(PER_MODEL_MS, left), thinking);
       const analysis = extractJson(rawContent);
       const markdown = formatRevisionMarkdown(problem, analysis);
-      console.log(`[AI] Done (${model}, isOptimal=${Boolean(analysis.isOptimal)})`);
+      console.log(`[AI] Done (${model}, thinking=${thinking}, isOptimal=${Boolean(analysis.isOptimal)})`);
       return res.json({
         success: true,
         modelUsed: model,
@@ -151,7 +158,7 @@ app.post('/api/analyze', async (req, res) => {
       });
     } catch (err) {
       lastErr = err;
-      console.warn(`[AI] Model ${model} failed:`, err?.message || err);
+      console.warn(`[AI] Model ${model} (thinking=${thinking}) failed:`, err?.message || err);
       if ([401, 403, 429].includes(err.status)) break;
     }
   }
