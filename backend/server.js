@@ -9,17 +9,15 @@ const app = express();
 const PORT = Number(process.env.PORT) || 3000;
 // Only reachable from this computer, not from other devices on the same Wi-Fi.
 const HOST = process.env.HOST || '127.0.0.1';
-const NVIDIA_URL = 'https://integrate.api.nvidia.com/v1/chat/completions';
-const DEFAULT_MODEL = process.env.NVIDIA_MODEL || 'nvidia/nemotron-3.5-super-vl-120b-a12b';
-const ENABLE_THINKING = process.env.NVIDIA_ENABLE_THINKING === 'true';
-// Optional comma-separated backup models, tried if the primary model fails.
-const FALLBACK_MODELS = String(process.env.NVIDIA_FALLBACK_MODELS || '')
+const GROQ_URL = 'https://api.groq.com/openai/v1/chat/completions';
+const DEFAULT_MODEL = process.env.GROQ_MODEL || 'openai/gpt-oss-120b';
+// Optional comma-separated backup models, tried if the primary model fails or hits its per-model limit.
+const FALLBACK_MODELS = String(process.env.GROQ_FALLBACK_MODELS || '')
   .split(',')
   .map((m) => m.trim())
   .filter(Boolean);
 
 // The extension waits up to 60 s for notes, so everything here must be done within 55 s.
-// Each attempt gets at most 30 s so a fast fallback still has ~25 s to finish.
 const TOTAL_BUDGET_MS = 55_000;
 const PER_MODEL_MS = 30_000;
 
@@ -43,13 +41,13 @@ app.use('/api', (req, res, next) => {
 });
 app.use(express.json({ limit: '1mb' }));
 
-async function callNvidia(model, prompt, apiKey, timeoutMs, thinking) {
+async function callGroq(model, prompt, apiKey, timeoutMs) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   let res;
   let text;
   try {
-    res = await fetch(NVIDIA_URL, {
+    res = await fetch(GROQ_URL, {
       method: 'POST',
       signal: controller.signal,
       headers: {
@@ -63,14 +61,10 @@ async function callNvidia(model, prompt, apiKey, timeoutMs, thinking) {
           { role: 'system', content: SYSTEM_PROMPT },
           { role: 'user', content: prompt },
         ],
-        max_tokens: 16384,
+        max_tokens: 4096,
         temperature: 0.2,
         top_p: 0.95,
-        seed: 42,
         stream: false,
-        ...(model.includes('nemotron-3.5-super-vl')
-          ? { chat_template_kwargs: { enable_thinking: thinking } }
-          : {}),
       }),
     });
     text = await res.text();
@@ -90,12 +84,12 @@ async function callNvidia(model, prompt, apiKey, timeoutMs, thinking) {
     data = { raw: text };
   }
   if (!res.ok) {
-    const err = new Error(data?.error?.message || data?.detail || `NVIDIA API HTTP ${res.status}`);
+    const err = new Error(data?.error?.message || `Groq API HTTP ${res.status}`);
     err.status = res.status;
     throw err;
   }
   const content = data?.choices?.[0]?.message?.content;
-  if (!content) throw new Error('NVIDIA API returned an empty response');
+  if (!content) throw new Error('Groq API returned an empty response');
   return content;
 }
 
@@ -103,17 +97,17 @@ app.get('/health', (_req, res) => {
   res.json({
     ok: true,
     model: DEFAULT_MODEL,
-    hasApiKey: Boolean(process.env.NVIDIA_API_KEY),
+    hasApiKey: Boolean(process.env.GROQ_API_KEY),
   });
 });
 
 app.post('/api/analyze', async (req, res) => {
-  const apiKey = (process.env.NVIDIA_API_KEY || '').trim();
+  const apiKey = (process.env.GROQ_API_KEY || '').trim();
   if (!apiKey) {
     return res.status(500).json({
       success: false,
       requestsUsed: 0,
-      error: 'NVIDIA_API_KEY is missing in backend/.env',
+      error: 'GROQ_API_KEY is missing in backend/.env',
     });
   }
 
@@ -127,28 +121,22 @@ app.post('/api/analyze', async (req, res) => {
   }
 
   const prompt = buildPrompt(problem);
-  const attempts = [{ model: DEFAULT_MODEL, thinking: ENABLE_THINKING }];
-  if (ENABLE_THINKING && DEFAULT_MODEL.includes('nemotron-3.5-super-vl')) {
-    attempts.push({ model: DEFAULT_MODEL, thinking: false });
-  }
-  for (const fb of FALLBACK_MODELS) {
-    if (fb !== DEFAULT_MODEL) attempts.push({ model: fb, thinking: false });
-  }
+  const modelsToTry = [...new Set([DEFAULT_MODEL, ...FALLBACK_MODELS])];
   const deadline = Date.now() + TOTAL_BUDGET_MS;
   console.log(`[AI] Analyzing ${problem.platformName || problem.platform} ${problem.problemId} - ${problem.name}...`);
 
   let lastErr = null;
   // Every model tried counts as one request; the extension keeps a daily tally.
   let requestsUsed = 0;
-  for (const { model, thinking } of attempts) {
+  for (const model of modelsToTry) {
     const left = deadline - Date.now();
     if (left < 5000) break; // not enough time for another attempt to answer
     try {
       requestsUsed++;
-      const rawContent = await callNvidia(model, prompt, apiKey, Math.min(PER_MODEL_MS, left), thinking);
+      const rawContent = await callGroq(model, prompt, apiKey, Math.min(PER_MODEL_MS, left));
       const analysis = extractJson(rawContent);
       const markdown = formatRevisionMarkdown(problem, analysis);
-      console.log(`[AI] Done (${model}, thinking=${thinking}, isOptimal=${Boolean(analysis.isOptimal)})`);
+      console.log(`[AI] Done (${model}, isOptimal=${Boolean(analysis.isOptimal)})`);
       return res.json({
         success: true,
         modelUsed: model,
@@ -158,15 +146,16 @@ app.post('/api/analyze', async (req, res) => {
       });
     } catch (err) {
       lastErr = err;
-      console.warn(`[AI] Model ${model} (thinking=${thinking}) failed:`, err?.message || err);
-      if ([401, 403, 429].includes(err.status)) break;
+      console.warn(`[AI] Model ${model} failed:`, err?.message || err);
+      // Bad key: backup models won't help. Note: Groq's rate limits are per model, so 429 can try fallbacks.
+      if ([401, 403].includes(err.status)) break;
     }
   }
 
   const status = [401, 403, 429, 504].includes(lastErr?.status) ? lastErr.status : 502;
   const error =
     status === 429
-      ? 'NVIDIA NIM rate limit reached. Wait a moment and try again.'
+      ? 'Groq rate limit reached. Wait a moment and try again.'
       : lastErr?.message || 'AI analysis failed';
   return res.status(status).json({ success: false, requestsUsed, error });
 });
