@@ -1,14 +1,6 @@
-// Decides who may use this server. Only the CP Sync extension should: any website you have open
-// could otherwise send your code here and use up your NVIDIA API quota.
-//
-// - Web pages always send an "Origin" header they can't fake; anything that isn't an extension
-//   origin (chrome-extension://<32 letters a-p>) is refused.
-// - The extension also sends "X-CP-Sync-Client: extension". A web page can't add a custom header
-//   to a request to this server unless the server allows it in a CORS check, which it never does
-//   for web pages.
-// - A copy deployed on the public internet (e.g. Vercel) must also have CP_SYNC_SECRET set, and
-//   requests must carry the same value in "X-CP-Sync-Secret". Without it a deployed copy refuses
-//   everything, since programs other than browsers can send any headers they like.
+// Only the extension may use this server, otherwise any open website could use up the quota.
+// Web pages can't fake their Origin or send X-CP-Sync-Client (CORS). Other programs can, so a
+// server on the internet also needs CP_SYNC_SECRET.
 
 import { timingSafeEqual } from 'node:crypto';
 
@@ -24,7 +16,7 @@ function sameSecret(given, expected) {
 
 const refuse = (status, error) => ({ status, error });
 
-// Returns null when the request may go through, otherwise { status, error }.
+// null if allowed
 export function checkAccess({ origin, client, secret }, env = process.env) {
   if (origin && !isExtensionOrigin(origin)) {
     return refuse(403, 'Only the CP Sync extension can use this server.');

@@ -1,6 +1,4 @@
-// Runs in the page's own JavaScript world (manifest "world": "MAIN") on LeetCode and CodeChef.
-// Both sites submit code with fetch/XHR, so we watch those calls and pass the submit request
-// (code + language) and its response (submission id) to the extension's content script.
+// Runs in the page (world: MAIN) to see the submit requests on LeetCode and CodeChef.
 (() => {
   if (window.__cpSyncHooked) return;
   window.__cpSyncHooked = true;

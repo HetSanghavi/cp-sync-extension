@@ -1,6 +1,4 @@
-// CodeChef: hook.js reports POST /api/ide/submit (code, language id, problem, contest) and its
-// response (upid). We poll /api/ide/submit?solution_id=<upid> until the verdict is in, then read the
-// name, difficulty rating and tags from /api/contests/<contest>/problems/<code>.
+// hook.js reports the submit call, then we poll /api/ide/submit until the verdict is in.
 (() => {
   const P = 'codechef';
   const C = globalThis.CPSync;
@@ -24,8 +22,7 @@
     track(String(upid), body).catch((err) => C.toast(`CodeChef sync failed: ${err.message}`, 'error'));
   });
 
-  // user_tags mixes real topics with author handles and contest codes
-  // (e.g. ["jay_sharma_adm", "math", "start107"]); computed_tags is clean but often empty.
+  // user_tags also has usernames and contest codes, computed_tags is often empty
   function cleanTags(problem) {
     const list = (v) => (Array.isArray(v) ? v : typeof v === 'string' ? v.split(',') : []);
     const people = new Set(
@@ -43,27 +40,25 @@
       const s = String(t).trim();
       if (!s || people.has(s.toLowerCase())) return false;
       if (/^algorithms?$/i.test(s)) return false;
-      if (s.includes('_')) return false; // handles like name_adm
-      if (!/\s/.test(s) && /\d/.test(s)) return false; // contest codes (start107) and handles (name76)
+      if (s.includes('_')) return false; // usernames
+      if (!/\s/.test(s) && /\d/.test(s)) return false; // start107, name76
       return true;
     });
   }
 
-  // ---------- import past solutions ----------
-  // History: /recent/user?page=N&user_handle=<you> (about 13 submissions a page, back to your first).
-  // Code: /api/submission-code/<id>; name, difficulty, date: /api/submission-details/<id>.
+  // Import: /recent/user for the history, /api/submission-code/<id> for the code.
 
   // "08:07 PM 01/08/24" (dd/mm/yy) -> ms
   function parseCodeChefTime(text) {
     const m = /(\d{1,2}):(\d{2})\s*(AM|PM)\s+(\d{1,2})\/(\d{1,2})\/(\d{2,4})/i.exec(text || '');
-    if (!m) return Date.now(); // "x min ago" style entries are recent
+    if (!m) return Date.now(); // "x min ago"
     let h = Number(m[1]) % 12;
     if (/pm/i.test(m[3])) h += 12;
     const y = Number(m[6]) < 100 ? 2000 + Number(m[6]) : Number(m[6]);
     return new Date(y, Number(m[5]) - 1, Number(m[4]), h, Number(m[2])).getTime();
   }
 
-  // Problem data, plus which contest it came from (its `time` block is only that contest's times).
+  // problem data and the contest it came from
   async function problemMeta(contest, code) {
     for (const c of [...new Set([contest, 'PRACTICE'].filter(Boolean))]) {
       try {
@@ -81,8 +76,7 @@
     return { problem: null, from: null };
   }
 
-  // ---------- contests that are still running ----------
-  // A contest problem's data has `time.end_date`; practice problems and courses "end" decades away.
+  // practice problems have an end_date decades away
   let runningContests = null;
   async function releaseFor(contest, problem, from) {
     if (!contest || contest === 'PRACTICE') return null;
@@ -92,7 +86,7 @@
       if (t.end_date)
         return C.releaseAfterContest(Number(t.submit_start_date) * 1000, Number(t.end_date) * 1000);
     }
-    // No data for this contest: is it in the list of contests running right now?
+    // otherwise look in the running contests
     try {
       runningContests ||= C.fetchJSON(
         '/api/list/contests/all?sort_by=START&sorting_order=asc&offset=0&mode=all',
@@ -109,7 +103,7 @@
     } catch (e) {
       runningContests = null;
       if (e?.refused) throw e;
-      return Date.now() + 24 * 3600_000; // couldn't tell: wait a day to be safe
+      return Date.now() + 24 * 3600_000; // unknown, wait a day
     }
   }
 
@@ -134,7 +128,7 @@
           if (verdict.trim().toLowerCase() !== 'accepted') continue;
           const problemId = cells[1]?.textContent.trim();
           if (!problemId || ctx.existing.has(`${P}:${problemId}`)) continue;
-          // The problem link includes the contest: /START107D/problems/X, /learn/course/…/LTCPY05/problems/X
+          // /START107D/problems/X or /learn/course/.../LTCPY05/problems/X
           const contestHint =
             (/\/([^/]+)\/problems\/[^/]+\/?$/.exec(
               cells[1]?.querySelector('a')?.getAttribute('href') || '',
@@ -149,12 +143,12 @@
           });
         }
         ctx.log(`Reading your history: page ${page + 1} of ${max} (${out.length} accepted so far)…`);
-        if (!rows) break; // past the last real page
+        if (!rows) break; // past the last page
         await C.sleep(2000);
       }
       return out;
     },
-    // One request at a time, a second apart.
+    // one request at a time
     async load(c) {
       const codeRes = await C.fetchJSON(`/api/submission-code/${encodeURIComponent(c.id)}`);
       const code = codeRes?.data?.code;

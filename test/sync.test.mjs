@@ -16,7 +16,7 @@ import {
 import { planImport } from '../src/lib/importplan.js';
 import { commitSubmission, commitSubmissions } from '../src/lib/sync.js';
 
-// ---------- an in-memory stand-in for the GitHub API ----------
+// fake GitHub API
 function fakeGitHub({ empty = false } = {}) {
   const sha = (s) => createHash('sha1').update(s).digest('hex');
   const trees = new Map(); // treeSha -> Map(path -> content)
@@ -104,8 +104,6 @@ const cses = prepareSubmission({
   language: 'C++ (C++17)',
   code: 'int main(){}',
 });
-
-// ---------- tests ----------
 
 test('language names map to extensions', () => {
   const cases = {
@@ -309,8 +307,6 @@ test('a list file deleted by hand on GitHub does not break the next sync', async
   assert.equal(r.changed, true);
 });
 
-// ---------- importing past submissions ----------
-
 test('import plan: latest AC per problem and language, skipping what is already there', () => {
   const db = emptyDb();
   db.problems['codeforces:1A'] = { platform: 'codeforces', id: '1A' };
@@ -383,7 +379,6 @@ test('a batch of past solutions becomes one commit with their original dates', a
   assert.equal(db2.problems['codeforces:1850A'].lastSolved, '2023-03-05');
 });
 
-// ---------- holding solutions until their contest ends ----------
 import { addHeld, nextRelease, splitDue } from '../src/lib/hold.js';
 
 test('held list: newer copy replaces older, sorted by release time, due items split off', () => {
@@ -518,7 +513,6 @@ test('AI notes: an older single notes link (one per problem) still shows, and is
   assert.deepEqual(db.problems['leetcode:1'].notes, { py: 'Solutions/LeetCode/0001 - Two Sum.py.md' });
 });
 
-// ---------- AI notes for past problems ----------
 import { stripHeader } from '../src/lib/languages.js';
 import { codeFromSolutionFile } from '../src/lib/layout.js';
 import { commitNotes, notesBacklog } from '../src/lib/sync.js';

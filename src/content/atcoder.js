@@ -1,6 +1,5 @@
-// AtCoder: when the submit form is sent we remember the contest and task. On the next page we find
-// the newest submission for that task, poll its detail page until judging finishes, and on AC read
-// the code, task name and language from it. Difficulty is added later from AtCoder Problems.
+// Remembers the contest and task on submit, then polls the newest submission until it's judged.
+// Difficulty is added later from AtCoder Problems.
 (() => {
   const P = 'atcoder';
   const C = globalThis.CPSync;
@@ -25,7 +24,7 @@
     return m ? new Date(`${m[1]}T${m[2]}${m[3]}:${m[4]}`).getTime() : null;
   }
 
-  // The detail page's labels are English or Japanese depending on the user's AtCoder language.
+  // labels can be English or Japanese
   const LABELS = {
     'submission time': 'time',
     提出日時: 'time',
@@ -94,7 +93,7 @@
     );
     await C.clearPending(P, pending.updated);
     if (!info) return;
-    if (info.time && info.time < pending.since - 5 * 60_000) return; // an older submission, not this one
+    if (info.time && info.time < pending.since - 5 * 60_000) return; // older submission
     await C.markProcessed(P, subId);
     if (info.status !== 'AC' || !info.taskId) return;
 
@@ -112,8 +111,7 @@
     });
   }
 
-  // ---------- contests that are still running ----------
-  // Every contest page has `startTime = moment("…")` and `endTime = moment("…")` in its script.
+  // contest pages have startTime = moment("...") and endTime in a script
   const contestTimes = {};
   function timesOf(contest) {
     contestTimes[contest] ||= (async () => {
@@ -139,13 +137,11 @@
       return C.releaseAfterContest(start, end);
     } catch (e) {
       if (e?.refused) throw e;
-      return Date.now() + 24 * 3600_000; // couldn't tell: wait a day to be safe
+      return Date.now() + 24 * 3600_000; // unknown, wait a day
     }
   }
 
-  // ---------- import past solutions ----------
-  // The list of your accepted submissions comes from AtCoder Problems (kenkoooo.com), fetched by the
-  // extension's background worker; the code comes from each submission's page here, with your login.
+  // Import: the list comes from kenkoooo.com (background.js), the code from each submission page.
   C.registerImporter(P, {
     delay: 2000,
     async list(ctx) {
@@ -159,7 +155,7 @@
         .map((s) => ({
           ...s,
           label: `${s.problemId} - ${s.name || ''}`,
-          // Contest missing from AtCoder Problems' list (very new): look it up on atcoder.jp in load().
+          // very new contests can be missing, load() checks atcoder.jp
           releaseAt: s.contestEnd ? C.releaseAfterContest(s.contestStart, s.contestEnd) : undefined,
         }));
     },

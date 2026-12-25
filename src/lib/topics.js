@@ -1,5 +1,4 @@
-// Each platform names topics differently ("dp" on Codeforces, "Dynamic Programming" on LeetCode,
-// "Graph Algorithms" on CSES). Mapping them to one name lets "All Problems/By Topic" merge them.
+// One name per topic, e.g. "dp" and "Dynamic Programming" are the same.
 
 const CANONICAL = {
   dp: 'Dynamic Programming',
@@ -88,7 +87,7 @@ export function normalizeTopic(raw) {
   if (!t || t.startsWith('*')) return null; // Codeforces "*special", "*1200"
   const key = t.toLowerCase();
   if (CANONICAL[key]) return CANONICAL[key];
-  // Title-case all-lowercase tags ("bitset" -> "Bitset"); keep a platform's own casing otherwise.
+  // "bitset" -> "Bitset"
   return t === key ? t.replace(/(^|[\s(/-])([a-z])/g, (_, a, b) => a + b.toUpperCase()) : t;
 }
 

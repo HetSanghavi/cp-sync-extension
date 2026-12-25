@@ -1,5 +1,4 @@
-// The AI backend's prompt and note format (backend/prompt.js, backend/markdown.js). Pure functions:
-// no server is started and no AI is called.
+// backend/prompt.js and backend/markdown.js
 import test from 'node:test';
 import assert from 'node:assert/strict';
 

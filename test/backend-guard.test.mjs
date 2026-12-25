@@ -1,4 +1,4 @@
-// Who may use the AI backend (backend/guard.js): only the CP Sync extension, never a web page.
+// backend/guard.js
 import test from 'node:test';
 import assert from 'node:assert/strict';
 

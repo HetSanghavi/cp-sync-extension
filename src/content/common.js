@@ -1,4 +1,4 @@
-// Shared helpers for every platform's content script: storage, fetching, polling and the on-page toast.
+// Shared helpers for the content scripts.
 (() => {
   if (globalThis.CPSync) return;
 
@@ -19,7 +19,7 @@
       const { enabled } = await local().get('enabled');
       return !enabled || enabled[platform] !== false;
     } catch {
-      return false; // extension was reloaded; this page's script is orphaned
+      return false; // extension was reloaded
     }
   }
 
@@ -27,7 +27,7 @@
     return (await local().get(key))[key];
   }
 
-  // "Pending" = the user just pressed submit on this platform; the verdict shows up on a later page.
+  // pending = submitted, verdict shows up on a later page
   async function setPending(platform, data) {
     const key = `pending:${platform}`;
     const cur = (await local().get(key))[key];
@@ -47,7 +47,7 @@
     return cur;
   }
 
-  // Only clears if nobody submitted again in the meantime.
+  // don't clear a newer submission
   async function clearPending(platform, updated) {
     const key = `pending:${platform}`;
     const cur = (await local().get(key))[key];
@@ -66,8 +66,7 @@
     if (!list.includes(String(id))) await local().set({ [key]: [String(id), ...list].slice(0, 200) });
   }
 
-  // Retries rate limits (429) and server errors twice, with pauses of 5s and 15s. If the site still
-  // refuses (429/503), or blocks us outright (403), the error is marked `refused` so an import stops.
+  // Retries 429 and 5xx twice. If the site still refuses, err.refused stops the import.
   async function fetchText(url, init = {}, { retries = 2 } = {}) {
     for (let attempt = 0; ; attempt++) {
       const res = await fetch(url, { credentials: 'include', ...init });
@@ -83,19 +82,19 @@
     }
   }
 
-  // Like p, but resolves to null on ordinary failures; a `refused` error still goes through.
+  // null on normal failures, refused errors still throw
   const soft = (p) =>
     p.catch((e) => {
       if (e?.refused) throw e;
       return null;
     });
 
-  // When a solution from a contest may be published: null means right away. Contests that "run"
-  // for months (AtCoder's practice contest, CodeChef courses) are practice, not contests.
+  // When a contest solution can be published, null = now.
+  // Contests that run for months are practice.
   function releaseAfterContest(startMs, endMs, extraMs = 15 * 60_000) {
     if (!Number.isFinite(endMs) || endMs <= 0) return null;
     if (Number.isFinite(startMs) && startMs > 0 && endMs - startMs > 30 * 86400_000) return null;
-    if (endMs - Date.now() > 60 * 86400_000) return null; // e.g. AtCoder's practice contest, listed with start 0
+    if (endMs - Date.now() > 60 * 86400_000) return null; // e.g. AtCoder's practice contest
     const release = endMs + extraMs;
     return release > Date.now() ? release : null;
   }
@@ -114,7 +113,7 @@
 
   const parseHTML = (text) => new DOMParser().parseFromString(text, 'text/html');
 
-  // Calls fn until it returns something truthy. Returns null on timeout.
+  // null on timeout
   async function poll(fn, { interval = 2000, timeout = 5 * 60_000 } = {}) {
     const start = Date.now();
     while (Date.now() - start < timeout) {
@@ -127,7 +126,6 @@
     return null;
   }
 
-  // ---------- toast ----------
   let stack = null;
   function ensureStack() {
     if (stack?.isConnected) return stack;
@@ -186,7 +184,6 @@
     return { update: render, close };
   }
 
-  // Hands an accepted submission to the background worker and reports the outcome on the page.
   async function submit(sub) {
     const label = `${NAMES[sub.platform]} ${sub.problemId}`;
     const t = toast(`Accepted! Pushing ${label} to GitHub…`, 'info');
@@ -217,10 +214,9 @@
     }
   }
 
-  // ---------- importing past solutions ----------
-  // Each platform script registers { list(ctx), load(candidate, ctx), delay }:
-  //   list -> accepted submissions [{ id, problemId, language, time, label?, ...anything load needs }]
-  //   load -> a full submission (with code) for one of them, or null
+  // Import. Platforms register { list(ctx), load(candidate, ctx), delay }
+  //   list -> [{ id, problemId, language, time, label? }]
+  //   load -> submission with code, or null
   const importers = {};
   let importRunning = false;
   const BATCH_SIZE = 25;
@@ -235,7 +231,7 @@
     return r;
   }
 
-  // A toast that stays open with a progress bar and a Stop button.
+  // toast with a progress bar and a Stop button
   function panel(heading) {
     const el = document.createElement('div');
     el.className = 't info panel';
@@ -361,7 +357,7 @@
         try {
           sub = await imp.load(c, ctx);
         } catch (e) {
-          if (e?.refused) throw e; // the site is pushing back: stop now, not after more requests
+          if (e?.refused) throw e; // the site is blocking us
         }
         if (sub?.code?.trim()) {
           batch.push({
@@ -397,7 +393,7 @@
       );
     } catch (e) {
       try {
-        await flush(); // keep whatever was read before the error
+        await flush(); // keep what we have so far
       } catch {}
       const done = pushed ? ` (${pushed} imported before this happened.)` : '';
       const msg = e?.refused ? refusedMessage(e) : e.message || String(e);
@@ -408,7 +404,7 @@
     }
   }
 
-  // The toolbar popup asks the current tab whether it can import, and starts it.
+  // messages from the popup
   try {
     chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       const platform = Object.keys(importers)[0];

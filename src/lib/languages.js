@@ -1,7 +1,6 @@
-// Turns a platform's language name ("GNU C++17", "python3", "PyPy 3-64", "C++ 20 (gcc 12.2)")
-// into a file extension, and writes the "problem name + link" header in that language's comment syntax.
+// Language name -> file extension, and the header comment on top of each solution.
 
-// LeetCode sends short slugs; match those exactly first.
+// LeetCode slugs
 const EXACT = {
   cpp: 'cpp',
   java: 'java',
@@ -31,10 +30,10 @@ const EXACT = {
   bash: 'sh',
 };
 
-// Order matters: C++ before C, JavaScript/Kotlin before Java, everything before the bare "C" rule.
+// order matters: C++ before C, JavaScript before Java
 const RULES = [
   [/c\+\+|g\+\+|clang\+\+|\bcpp/i, 'cpp'],
-  [/pypy|python|cpython|\bpyth\b|\bpyth ?\d|\bpyp\d?\b/i, 'py'], // CodeChef short names: "PYTH 3", "PYP3"
+  [/pypy|python|cpython|\bpyth\b|\bpyth ?\d|\bpyp\d?\b/i, 'py'], // CodeChef uses "PYTH 3", "PYP3"
   [/typescript|^\s*ts\s*$/i, 'ts'],
   [/javascript|node\.?js|\bv8\b|spidermonkey|^\s*js\s*$/i, 'js'],
   [/kotlin|\bktln\b/i, 'kt'],
@@ -115,7 +114,7 @@ export function commentBlock(ext, lines) {
   return lines.map((l) => (p ? `${p} ${l}` : l)).join('\n') + '\n';
 }
 
-// Puts the header at the top of the code, after a shebang or `<?php` line if there is one.
+// goes after a shebang or <?php line if there is one
 export function withHeader(ext, code, lines) {
   const header = commentBlock(ext, lines);
   let body = String(code).replace(/\r\n/g, '\n');
@@ -127,7 +126,7 @@ export function withHeader(ext, code, lines) {
   return header + '\n' + body;
 }
 
-// The reverse of withHeader: the code as it was submitted. Text without that exact header is returned as is.
+// reverse of withHeader
 export function stripHeader(ext, text, lines) {
   const header = commentBlock(ext, lines) + '\n';
   const body = String(text).replace(/\r\n/g, '\n');

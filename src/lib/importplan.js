@@ -1,5 +1,4 @@
-// Decides which past submissions to import: for every problem not yet in the repo, the latest
-// accepted submission in each language. Pure, so it can be unit-tested.
+// Picks the latest accepted submission per problem and language that isn't in the repo yet.
 
 import { extForLanguage } from './languages.js';
 

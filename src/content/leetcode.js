@@ -1,5 +1,4 @@
-// LeetCode: hook.js reports the submit call (code, language, submission id); we poll the
-// verdict ourselves, and on "Accepted" fetch the title, difficulty and topic tags via GraphQL.
+// hook.js reports the submit call, then we poll the verdict and get the details over GraphQL.
 (() => {
   const P = 'leetcode';
   const C = globalThis.CPSync;
@@ -23,14 +22,14 @@
     const id = res?.submission_id;
     if (!id || seen.has(id) || !req?.typed_code) return;
     seen.add(id);
-    // Contest submissions go to /contest/api/<contest>/problems/<slug>/submit/
+    // contests: /contest/api/<contest>/problems/<slug>/submit/
     const contest = (/\/contest\/api\/([^/]+)\/problems\//.exec(e.data.url) || [])[1] || null;
     track(m[1], String(id), req, contest).catch((err) =>
       C.toast(`LeetCode sync failed: ${err.message}`, 'error'),
     );
   });
 
-  // Held until 15 minutes after the contest ends. Unknown end: wait 3 hours (contests last 90 minutes).
+  // 15 min after the contest, or 3h if the end is unknown
   async function contestRelease(contest) {
     try {
       const info = await C.fetchJSON(`/contest/api/info/${encodeURIComponent(contest)}/`);
@@ -88,10 +87,7 @@
     }
   }
 
-  // ---------- import past solutions ----------
-  // 1) userProgressQuestionList: every problem you've solved, with difficulty and topics
-  // 2) questionSubmissionList(status: 10): your accepted submissions for each new problem
-  // 3) submissionDetails: the code of the ones being imported
+  // Import: solved problems, their accepted submissions, then the code
   const PROGRESS = `query cpSyncProgress($filters: UserProgressQuestionListInput) {
     userProgressQuestionList(filters: $filters) {
       totalNum
@@ -109,7 +105,7 @@
   const PAGE = 50;
   const titleCase = (d) => (d ? d.charAt(0).toUpperCase() + d.slice(1).toLowerCase() : null);
 
-  // LeetCode's terms forbid scraping, so the import goes slowly: about one request every 3 seconds.
+  // keep this slow, LeetCode's terms don't allow scraping
   C.registerImporter(P, {
     delay: 3000,
     async list(ctx) {
@@ -135,8 +131,7 @@
         for (const s of r?.data?.questionSubmissionList?.submissions || []) {
           if (s.statusDisplay && s.statusDisplay !== 'Accepted') continue;
           const time = Number(s.timestamp) * 1000;
-          // Contest problems are only listed after the contest, but a solution from the last 3 hours
-          // could be from one that just ran: hold it until then (weekly contests last 90 minutes).
+          // could be from a contest that just ended, so wait 3h
           const releaseAt = time + 3 * 3600_000 > Date.now() ? time + 3 * 3600_000 : null;
           out.push({
             id: s.id,

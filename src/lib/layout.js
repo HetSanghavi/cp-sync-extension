@@ -1,13 +1,12 @@
-// Decides where everything lives in the GitHub repo and renders the Markdown lists.
+// Repo layout and the Markdown lists.
 //
-//   Solutions/<Platform>/<id> - <name>.<ext>        code, with problem name + link on top
-//   Platforms/<Platform>/By Rating/<bucket>.md       problem name + link, per rating
-//   Platforms/<Platform>/By Topic/<topic>.md         problem name + link, per topic
-//   All Problems/By Platform/<Platform>.md           every problem from one platform
-//   All Problems/By Topic/<topic>.md                 every problem with that topic, all platforms
+//   Solutions/<Platform>/<id> - <name>.<ext>
+//   Platforms/<Platform>/By Rating/<bucket>.md
+//   Platforms/<Platform>/By Topic/<topic>.md
+//   All Problems/By Platform/<Platform>.md
+//   All Problems/By Topic/<topic>.md
 //
-// A small database (.cp-sync/problems.json) is kept in the repo, and every list is rebuilt
-// from it on each sync, so the lists can never drift out of step with each other.
+// All lists are rebuilt from .cp-sync/problems.json on every sync.
 
 import { extForLanguage, stripHeader, withHeader } from './languages.js';
 import { normalizeTopics } from './topics.js';
@@ -36,8 +35,6 @@ const pad4 = (n) => String(n).padStart(4, '0');
 export function emptyDb() {
   return { version: 1, problems: {}, generatedFiles: [] };
 }
-
-// ---------- ratings ----------
 
 export function ratingBucket(platform, difficulty) {
   if (!PLATFORMS[platform]?.hasRating) return null;
@@ -68,8 +65,6 @@ function bucketKey(bucket) {
   return parseInt(bucket, 10);
 }
 
-// ---------- names & paths ----------
-
 export function sanitizeSegment(s, max = 90) {
   const clean = String(s)
     .replace(/[\\/:*?"<>|#%\u0000-\u001f]/g, ' ')
@@ -91,13 +86,12 @@ export function solutionPath(sub) {
   return `${ROOT.solutions}/${platformName}/${sanitizeSegment(`${id} - ${sub.name}`)}.${sub.ext}`;
 }
 
-// AI notes sit right next to the solution they're about, one per language:
-// "Solutions/LeetCode/0001 - Two Sum.cpp" -> "Solutions/LeetCode/0001 - Two Sum.cpp.md".
+// 0001 - Two Sum.cpp -> 0001 - Two Sum.cpp.md
 export function notePath(sub) {
   return `${solutionPath(sub)}.md`;
 }
 
-// A problem's notes as { ext: path }. An older single path (one notes file per problem) is kept under ''.
+// { ext: path }, '' is the old format with one notes file per problem
 export function notesByLang(entry) {
   const n = entry?.notes;
   if (!n) return {};
@@ -110,7 +104,7 @@ export function solutionFileContent(sub) {
   return withHeader(sub.ext, sub.code, headerLines(sub.problemId, sub.name, sub.url));
 }
 
-// Your code back from a solution file in the repo (without the "Problem / Link" header we added).
+// solution file without our header
 export function codeFromSolutionFile(entry, ext, text) {
   return stripHeader(ext, text, headerLines(entry.id, entry.name, entry.url));
 }
@@ -124,9 +118,7 @@ function relLink(fromFile, toPath) {
   return '../'.repeat(depth) + encodePath(toPath);
 }
 
-// ---------- applying a submission ----------
-
-// `raw` comes from a content script. Returns the cleaned-up submission used everywhere else.
+// raw is what the content script sent
 export function prepareSubmission(raw) {
   if (!PLATFORMS[raw.platform]) throw new Error(`Unknown platform: ${raw.platform}`);
   for (const f of ['problemId', 'name', 'url', 'code']) {
@@ -150,7 +142,7 @@ export function prepareSubmission(raw) {
     ext,
     code: String(raw.code),
     aiNotes: typeof raw.aiNotes === 'string' && raw.aiNotes.trim() ? raw.aiNotes : null,
-    // Imported (past) submissions carry their original time so the "Solved" dates are right.
+    // imports keep their original date
     solvedAt: Number.isFinite(Number(raw.solvedAt)) && Number(raw.solvedAt) > 0 ? Number(raw.solvedAt) : null,
   };
 }
@@ -159,7 +151,7 @@ export function problemKey(sub) {
   return `${sub.platform}:${sub.problemId}`;
 }
 
-// Small, fast string hash (FNV-1a) — only used to notice "same code submitted again".
+// FNV-1a, only used to spot resubmitted code
 export function hashCode(text) {
   let h = 0x811c9dc5;
   for (let i = 0; i < text.length; i++) {
@@ -174,7 +166,7 @@ export function localDate(d) {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }
 
-// Mutates db. Returns what changed.
+// mutates db
 export function applySubmission(db, sub, now = new Date()) {
   const when = sub.solvedAt ? new Date(sub.solvedAt) : now;
   const date = localDate(when);
@@ -186,12 +178,12 @@ export function applySubmission(db, sub, now = new Date()) {
   const notes = notesByLang(existing);
   if (nPath) {
     notes[sub.ext] = nPath;
-    delete notes['']; // the old one-per-problem notes are replaced by per-language ones
+    delete notes['']; // old format
   }
   const solutions = { ...(existing?.solutions || {}) };
   solutions[sub.ext] = path;
   const hash = hashCode(sub.code);
-  // Re-submitting identical code keeps the old dates, so nothing changes and no commit is made.
+  // same code again: keep the old dates so nothing changes
   const sameCode = existing?.solutions?.[sub.ext] === path && existing?.codeHash?.[sub.ext] === hash;
   db.problems[key] = {
     platform: sub.platform,
@@ -210,8 +202,6 @@ export function applySubmission(db, sub, now = new Date()) {
   return { isNewProblem: !existing, solutionPath: path, notePath: nPath, entry: db.problems[key] };
 }
 
-// ---------- rendering ----------
-
 const esc = (s) => String(s).replace(/\|/g, '\\|').replace(/\[/g, '\\[').replace(/\]/g, '\\]');
 
 function difficultyCell(p) {
@@ -219,7 +209,7 @@ function difficultyCell(p) {
   return p.difficulty == null || p.difficulty === '' ? '—' : esc(p.difficulty);
 }
 
-// "[cpp] · [notes]" for one language; "[cpp] · [cpp notes] · [py] · [py notes]" for several.
+// "[cpp] · [notes]", with several languages "[cpp] · [cpp notes] · [py] · [py notes]"
 function solutionCell(fromFile, p) {
   const notes = notesByLang(p);
   const exts = Object.keys(p.solutions || {}).sort();
@@ -280,14 +270,14 @@ function indexTable(fromFile, label, entries) {
 
 const byName = ([a], [b]) => a.localeCompare(b);
 
-// Returns Map<path, markdown> of every generated list file (solutions and the DB are not included).
+// path -> markdown for every list
 export function buildFiles(db) {
   const files = new Map();
   const all = Object.values(db.problems);
   const perPlatform = groupBy(all, (p) => [p.platform]);
   const platformsPresent = PLATFORM_ORDER.filter((k) => perPlatform.has(k));
 
-  // 2) Platforms/<Platform>/By Rating + By Topic
+  // Platforms/
   for (const key of platformsPresent) {
     const meta = PLATFORMS[key];
     const problems = perPlatform.get(key);
@@ -329,7 +319,7 @@ export function buildFiles(db) {
     );
   }
 
-  // 3) All Problems/By Platform + By Topic
+  // All Problems/
   const platformIndex = [];
   for (const key of platformsPresent) {
     const meta = PLATFORMS[key];
@@ -351,7 +341,7 @@ export function buildFiles(db) {
       `## By Topic\n\n${indexTable(allReadme, 'Topic', topicIndex)}\n`,
   );
 
-  // Repo front page
+  // README
   const recent = [...all]
     .sort((a, b) =>
       (b.lastSolvedAt || b.lastSolved || '').localeCompare(a.lastSolvedAt || a.lastSolved || ''),

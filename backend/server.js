@@ -7,22 +7,21 @@ import { SYSTEM_PROMPT, buildPrompt } from './prompt.js';
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
-// Only reachable from this computer, not from other devices on the same Wi-Fi.
+// only reachable from this computer
 const HOST = process.env.HOST || '127.0.0.1';
 const GROQ_URL = 'https://api.groq.com/openai/v1/chat/completions';
 const DEFAULT_MODEL = process.env.GROQ_MODEL || 'openai/gpt-oss-120b';
-// Optional comma-separated backup models, tried if the primary model fails or hits its per-model limit.
+// optional backup models, comma separated
 const FALLBACK_MODELS = String(process.env.GROQ_FALLBACK_MODELS || '')
   .split(',')
   .map((m) => m.trim())
   .filter(Boolean);
 
-// The extension waits up to 60 s for notes, so everything here must be done within 55 s.
+// the extension waits 60 s
 const TOTAL_BUDGET_MS = 55_000;
 const PER_MODEL_MS = 30_000;
 
-// CORS headers go only to the extension, so no web page can read answers or send the custom headers
-// below. The guard then refuses anything that isn't the extension (see guard.js).
+// CORS only for the extension, guard.js checks the rest
 app.use(
   '/api',
   cors({
@@ -126,11 +125,11 @@ app.post('/api/analyze', async (req, res) => {
   console.log(`[AI] Analyzing ${problem.platformName || problem.platform} ${problem.problemId} - ${problem.name}...`);
 
   let lastErr = null;
-  // Every model tried counts as one request; the extension keeps a daily tally.
+  // number of models tried
   let requestsUsed = 0;
   for (const model of modelsToTry) {
     const left = deadline - Date.now();
-    if (left < 5000) break; // not enough time for another attempt to answer
+    if (left < 5000) break; // not enough time left
     try {
       requestsUsed++;
       const rawContent = await callGroq(model, prompt, apiKey, Math.min(PER_MODEL_MS, left));
@@ -146,7 +145,7 @@ app.post('/api/analyze', async (req, res) => {
     } catch (err) {
       lastErr = err;
       console.warn(`[AI] Model ${model} failed:`, err?.message || err);
-      // Bad key: backup models won't help. Note: Groq's rate limits are per model, so 429 can try fallbacks.
+      // wrong key. Groq's rate limits are per model, so on 429 the next one can still work
       if ([401, 403].includes(err.status)) break;
     }
   }

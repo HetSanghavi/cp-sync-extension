@@ -1,10 +1,9 @@
-// The shared import runner in src/content/common.js, with a tiny DOM shim and stubbed chrome.* APIs.
-// Covers: batching, Stop, giving up on repeated failures, refusals (429/403), held solutions, and the messages shown.
+// Import runner in src/content/common.js with a small DOM stub
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
 const src = fs.readFileSync(new URL('../src/content/common.js', import.meta.url), 'utf8');
 
-// --- tiny DOM shim: just what common.js's toast/panel touch ---
+// DOM stub
 class El {
   constructor(tag) {
     this.tagName = tag.toUpperCase();
@@ -59,9 +58,9 @@ globalThis.document = {
 globalThis.window = globalThis;
 window.addEventListener = () => {};
 window.removeEventListener = () => {};
-const panels = () => body.kids[0].stack.kids; // every toast/panel element
+const panels = () => body.kids[0].stack.kids;
 
-// --- chrome stub ---
+// chrome stub
 let listener;
 let handler;
 globalThis.chrome = {

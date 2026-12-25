@@ -10,7 +10,7 @@
   --link: #0969da;
   color-scheme: light dark;
 }
-/* "hidden" must win over a page's own display rule (e.g. the popup's .card.warn is display: flex). */
+/* otherwise display: flex wins over hidden */
 [hidden] {
   display: none !important;
 }

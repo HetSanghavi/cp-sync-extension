@@ -1,10 +1,8 @@
-// The background worker's contest hold, end to end: chrome.* is stubbed and GitHub is faked behind fetch.
-// Covers: holding a running-contest AC, normal pushes, mixed import batches, the release alarm, retry on failure,
-// GitHub requests skipping the browser cache, and an import GitHub keeps refusing.
+// Contest hold through background.js with a fake GitHub
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 
-// ---- fake GitHub REST API behind fetch ----
+// fake GitHub API
 const sha = (s) => createHash('sha1').update(s).digest('hex');
 const trees = new Map();
 const commits = new Map();
@@ -62,7 +60,7 @@ globalThis.fetch = async (url, init = {}) => {
   return json(500, { message: `unhandled ${m} ${p}` });
 };
 
-// ---- chrome stub ----
+// chrome stub
 const data = { token: 'github_pat_test', repo: 'me/dsa-solutions' };
 const alarms = {};
 const listeners = {};
@@ -111,7 +109,7 @@ const sub = (id, extra = {}) => ({
 });
 const inAnHour = Date.now() + 3600_000;
 
-// 1) live AC from a running contest is held, not pushed
+// AC in a running contest is held
 let r = await send({ type: 'sync', submission: sub('2291', { releaseAt: inAnHour }) });
 assert.equal(r.status, 'held');
 assert.equal(r.releaseAt, inAnHour);
@@ -119,16 +117,16 @@ assert.equal(data.held.length, 1);
 assert.equal(alarms['cp-sync-release-held'], inAnHour);
 assert.equal(log.length, 0, 'nothing committed');
 assert.equal(data.history[0].status, 'held');
-// same submission again does not duplicate
+// no duplicates
 await send({ type: 'sync', submission: sub('2291', { releaseAt: inAnHour }) });
 assert.equal(data.held.length, 1);
 
-// 2) a normal AC still pushes right away
+// normal AC is pushed right away
 r = await send({ type: 'sync', submission: sub('4') });
 assert.equal(r.status, 'pushed');
 assert.deepEqual(log, ['Add Codeforces 4A - P4 (800)']);
 
-// 3) import batch: one from a running contest, one old
+// import with one solution from a running contest
 r = await send({
   type: 'syncBatch',
   platform: 'codeforces',
@@ -139,7 +137,7 @@ assert.equal(r.held, 1);
 assert.equal(data.held.length, 2);
 assert.equal(alarms['cp-sync-release-held'], inAnHour, 'alarm stays at the earliest release');
 
-// 4) contest ends: the alarm pushes held solutions in one commit
+// contest over: the alarm pushes everything in one commit
 data.held = data.held.map((h) => ({ ...h, releaseAt: Date.now() - 1000 }));
 listeners.alarm({ name: 'cp-sync-release-held' });
 await settle();
@@ -154,7 +152,7 @@ assert.ok(
 );
 assert.ok(data.syncedIds.includes('codeforces:2291'));
 
-// 5) a release that fails (GitHub down) keeps them and retries in 15 min
+// GitHub down: keep them and retry in 15 min
 await send({ type: 'sync', submission: sub('2296', { releaseAt: Date.now() + 1000 }) });
 const realFetch = globalThis.fetch;
 globalThis.fetch = async () => json(503, { message: 'down' });
@@ -166,8 +164,7 @@ assert.equal(data.held.length, 1, 'kept');
 assert.ok(alarms['cp-sync-release-held'] > Date.now() + 14 * 60_000, 'retry scheduled ~15 min later');
 globalThis.fetch = realFetch;
 
-// 6) every GitHub request skips the browser cache (GitHub allows 60 s), so the next commit always builds
-//    on the branch as it is now, not on a cached old head ("Update is not a fast forward")
+// no cached GitHub responses
 const cacheModes = [];
 globalThis.fetch = async (url, init = {}) => {
   if (new URL(url).host === 'api.github.com') cacheModes.push(init.cache);
@@ -177,7 +174,7 @@ r = await send({ type: 'sync', submission: sub('72') });
 assert.equal(r.status, 'pushed');
 assert.ok(cacheModes.length && cacheModes.every((c) => c === 'no-store'), `cache modes: ${cacheModes}`);
 
-// 7) an import GitHub keeps refusing says to run it again and marks nothing as done; the next run pushes it
+// failed import can be run again
 globalThis.fetch = async (url, init = {}) =>
   init.method === 'PATCH' && new URL(url).pathname.endsWith('/git/refs/heads/main')
     ? json(422, { message: 'Update is not a fast forward' })

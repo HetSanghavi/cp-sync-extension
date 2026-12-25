@@ -1,6 +1,5 @@
-// CSES: when the submit form is sent we remember it. Submitting lands on /problemset/result/<id>/;
-// we re-fetch that page until judging is done, and on ACCEPTED read the task, language and code.
-// CSES has no ratings or tags, so the task's section on the problem-set page is used as its topic.
+// After submitting, polls /problemset/result/<id>/ until it's judged.
+// CSES has no tags, so the problem set section is used as the topic.
 (() => {
   const P = 'cses';
   const C = globalThis.CPSync;
@@ -8,7 +7,7 @@
   window.addEventListener('submit', (e) => {
     const form = e.target;
     if (!(form instanceof HTMLFormElement)) return;
-    if (!form.querySelector('input[type="file"], textarea')) return; // only the code-submission form
+    if (!form.querySelector('input[type="file"], textarea')) return; // only the submit form
     C.setPending(P, { from: location.pathname }).catch(() => {});
   });
 
@@ -40,7 +39,7 @@
     };
   }
 
-  // The code <pre> follows a "Code" heading; test inputs further down are also <pre>s.
+  // the code is the <pre> after "Code", test inputs are <pre> too
   function pickCode(doc) {
     for (const h of doc.querySelectorAll('h1, h2, h3, h4')) {
       if (!/code/i.test(h.textContent)) continue;
@@ -94,15 +93,13 @@
     });
   }
 
-  // ---------- import past solutions ----------
-  // Signed in, the problem list marks solved tasks with a "full" score icon. Each task page lists
-  // your submissions; we open them newest first until we find the accepted one.
-  // CSES has no contests (nothing to hold back) and is a small university server, so go gently.
+  // Import: solved tasks have a "full" icon in the list, the task page has the submissions.
+  // Small server, so go slowly.
   C.registerImporter(P, {
     delay: 2000,
     async list(ctx) {
       const doc = C.parseHTML(await C.fetchText('/problemset/'));
-      // Signed out, the header shows a "Login" link and no task is marked solved.
+      // not signed in
       if (doc.querySelector('a[href="/login"], a[href="/login/"]'))
         throw new Error('Sign in to CSES in this tab first.');
       const tasks = [...doc.querySelectorAll('li.task')];
@@ -118,7 +115,7 @@
             break;
           }
         }
-        // One candidate per task; load() finds the accepted submission.
+        // load() finds the accepted submission
         out.push({
           id: `task-${id}`,
           problemId: id,
@@ -140,7 +137,7 @@
           full: !!(a.querySelector('.full') || a.parentElement?.querySelector('.full')),
         }))
         .filter((l) => l.id);
-      // Newest accepted first if the icons say so, otherwise just newest first.
+      // accepted first if the icons tell, then newest
       links.sort((x, y) => Number(y.full) - Number(x.full) || y.id - x.id);
       for (const l of links.slice(0, 6)) {
         await C.sleep(1500);

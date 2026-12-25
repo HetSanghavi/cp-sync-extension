@@ -1,6 +1,6 @@
 {
   "manifest_version": 3,
-  "name": "CP Sync — DSA/CP to GitHub",
+  "name": "CP Sync - DSA/CP to GitHub",
   "short_name": "CP Sync",
   "version": "1.0.0",
   "description": "Pushes your accepted Codeforces, LeetCode, CodeChef, AtCoder and CSES solutions to GitHub, sorted by platform, rating and topic.",

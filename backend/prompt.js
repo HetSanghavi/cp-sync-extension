@@ -1,4 +1,4 @@
-// What the AI is asked. Kept apart from server.js so it can be tested without starting a server.
+// Prompt for the AI notes
 
 import { fenceFor } from './markdown.js';
 

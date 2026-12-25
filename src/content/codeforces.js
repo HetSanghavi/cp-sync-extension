@@ -1,11 +1,10 @@
-// Codeforces: when a submit form is sent we remember it (plus the code, as a fallback). On the
-// page Codeforces redirects to, we poll the public API (user.status) for the verdict; it also gives
-// the problem's name, rating and tags. The code itself is read from the submission page.
+// Remembers the submit form, then polls user.status for the verdict.
+// The code is read from the submission page.
 (() => {
   const P = 'codeforces';
   const C = globalThis.CPSync;
 
-  // Bubble phase on window, so Codeforces' own handler has already copied the editor into the form.
+  // on window, so Codeforces has already copied the editor into the form
   window.addEventListener('submit', (e) => {
     const form = e.target;
     if (!(form instanceof HTMLFormElement) || !form.querySelector('[name="programTypeId"]')) return;
@@ -38,11 +37,11 @@
         if (r.status !== 'OK') throw new Error(r.comment);
         subs = r.result.filter((s) => s.creationTimeSeconds >= since);
       } catch {
-        await C.sleep(5000); // API hiccup or the 1-request-per-2-seconds limit
+        await C.sleep(5000); // API error or rate limit
         continue;
       }
       if (!subs.length) {
-        if (Date.now() - start > 90_000) break; // the submit never went through
+        if (Date.now() - start > 90_000) break; // never submitted
         await C.sleep(3000);
         continue;
       }
@@ -71,14 +70,11 @@
     }
   }
 
-  // ---------- contests that are still running ----------
-  // contest.list gives every contest's phase. A solution from a contest that isn't FINISHED is held
-  // until 2 hours after the end (system tests), or 13 hours for Educational / Div. 3 / Div. 4 rounds
-  // ("ICPC" type), which have a 12-hour open hacking phase.
+  // Held until 2h after the contest (system tests), 13h for rounds with open hacking.
   const contestLists = {};
   function contestMap(gym) {
     contestLists[gym] ||= (async () => {
-      await C.sleep(2100); // the API allows one call every 2 seconds
+      await C.sleep(2100); // API allows one call per 2s
       const r = await C.fetchJSON(`/api/contest.list?gym=${gym}`);
       if (r.status !== 'OK') throw new Error(r.comment || 'contest.list failed');
       return new Map(r.result.map((c) => [c.id, c]));
@@ -98,8 +94,7 @@
       const extra = (c.type === 'ICPC' ? 13 : 2) * 3600_000;
       return Math.max(end + extra, Date.now() + 30 * 60_000);
     }
-    // Contest not in the public list (private gym, mashup) or the list couldn't be read: if this was
-    // an official or unofficial contest entry, wait a day to be safe.
+    // gym, mashup or no contest list: wait a day if it was a contest entry
     const type = s.author?.participantType;
     if (type === 'CONTESTANT' || type === 'OUT_OF_COMPETITION') {
       const release = s.creationTimeSeconds * 1000 + 24 * 3600_000;
@@ -117,7 +112,6 @@
     }
   }
 
-  // Builds the submission sent to GitHub from a user.status entry.
   function toSubmission(s, code) {
     const p = s.problem || {};
     const cid = p.contestId ?? s.contestId;
@@ -150,9 +144,9 @@
     await C.submit({ ...toSubmission(s, code), releaseAt });
   }
 
-  // ---------- import past solutions ----------
+  // Import
   C.registerImporter(P, {
-    delay: 3000, // Codeforces is strict about request rates
+    delay: 3000, // strict rate limits
     async list(ctx) {
       const handle = detectHandle() || (await C.getSetting('cfHandle'));
       if (!handle)

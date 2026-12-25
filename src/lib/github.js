@@ -1,4 +1,4 @@
-// Minimal GitHub REST client: just the calls needed to make one commit that touches many files.
+// Small GitHub REST client
 
 export class GitHubError extends Error {
   constructor(message, status) {
@@ -33,8 +33,7 @@ export function createGitHub({ token, owner, repo, fetchImpl = fetch }) {
   async function req(method, path, body, accept = 'application/vnd.github+json') {
     const res = await fetchImpl(base + path, {
       method,
-      // GitHub lets browsers cache its answers for 60 s. A cached branch head would make the next commit
-      // (a retry, the next import batch, a second Accepted) build on an old commit: "not a fast forward".
+      // GitHub responses are cached for 60s, and an old branch head gives "not a fast forward"
       cache: 'no-store',
       headers: {
         Authorization: `Bearer ${token}`,
@@ -59,7 +58,7 @@ export function createGitHub({ token, owner, repo, fetchImpl = fetch }) {
   return {
     getRepo: () => req('GET', ''),
 
-    // Returns the commit SHA a branch points to, or null when the branch (or the whole repo) is empty.
+    // null if the branch or repo is empty
     async getRef(branch) {
       try {
         const r = await req('GET', `/git/ref/heads/${encodePath(branch)}`);

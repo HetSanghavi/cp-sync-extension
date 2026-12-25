@@ -1,4 +1,4 @@
-// Accepted submissions -> one commit containing their solution files and every list they affect.
+// Commits submissions together with the updated lists.
 
 import {
   DB_PATH,
@@ -17,14 +17,14 @@ export class ConflictError extends Error {}
 
 const README_INIT = '# DSA / CP Solutions\n\nSolutions will appear here as you solve problems.\n';
 
-// Reads the branch head and the problem database. With init=true an empty repo gets a first commit.
+// init: create the first commit if the repo is empty
 export async function readRepoState(gh, branchSetting, { init = false } = {}) {
   const repo = await gh.getRepo();
   const branch = branchSetting || repo.default_branch || 'main';
 
   let head = await gh.getRef(branch);
   if (!head && init) {
-    // Brand-new empty repo: the Git Data API refuses to work until there is a first commit.
+    // the Git Data API doesn't work on an empty repo
     await gh.putFile(
       'README.md',
       README_INIT,
@@ -50,14 +50,12 @@ export async function readRepoState(gh, branchSetting, { init = false } = {}) {
 
 const titleOf = (sub) => `${PLATFORMS[sub.platform].name} ${sub.problemId} - ${sub.name}`;
 
-// AI notes are only needed when the code is new: if the repo already has this exact code and notes
-// for it (in this language), asking again would just reword the notes and cause a pointless commit.
+// skip if this exact code already has notes
 export function notesNeeded(db, sub) {
   const entry = db.problems?.[problemKey(sub)];
   return !(notesByLang(entry)[sub.ext] && entry.codeHash?.[sub.ext] === hashCode(sub.code));
 }
 
-// notesFor(sub) -> Promise<markdown | null>: called only for submissions that need notes.
 export async function commitSubmissions(
   gh,
   branchSetting,
@@ -70,7 +68,7 @@ export async function commitSubmissions(
 
   for (const sub of subs) {
     if (!notesNeeded(db, sub))
-      sub.aiNotes = null; // keep the notes already in the repo
+      sub.aiNotes = null; // keep existing notes
     else if (notesFor && !sub.aiNotes) sub.aiNotes = (await notesFor(sub)) || null; // kept across retries
   }
 
@@ -96,10 +94,10 @@ export async function commitSubmissions(
   return { ...result, branch, applied };
 }
 
-// Writes `files` on top of the head commit, removes lists that no longer exist, and moves the branch.
+// commits files, deletes lists that are gone and moves the branch
 async function writeCommit(gh, { branch, head, commit, files, previouslyGenerated, message }) {
   const writes = [...files].map(([path, content]) => ({ path, mode: '100644', type: 'blob', content }));
-  // Lists that no longer have any problems in them (e.g. a problem's tags changed) get removed.
+  // lists with no problems left
   const deletes = [...previouslyGenerated]
     .filter((p) => !files.has(p))
     .map((path) => ({ path, mode: '100644', type: 'blob', sha: null }));
@@ -108,7 +106,7 @@ async function writeCommit(gh, { branch, head, commit, files, previouslyGenerate
   try {
     tree = await gh.createTree(commit.tree.sha, [...writes, ...deletes]);
   } catch (e) {
-    // A file we meant to delete was already removed by hand; just skip the deletes.
+    // already deleted by hand
     if (!deletes.length || e.status !== 422) throw e;
     tree = await gh.createTree(commit.tree.sha, writes);
   }
@@ -118,16 +116,14 @@ async function writeCommit(gh, { branch, head, commit, files, previouslyGenerate
   try {
     await gh.updateRef(branch, newCommit.sha);
   } catch (e) {
-    // Someone (another tab, another device) pushed in between: start over from the new head.
+    // someone pushed in between, start again from the new head
     if (e.status === 422 || e.status === 409) throw new ConflictError(e.message);
     throw e;
   }
   return { changed: true, commitSha: newCommit.sha, commitUrl: newCommit.html_url };
 }
 
-// ---------- AI notes for problems already in the repo ----------
-
-// Every solution in the repo that has no AI notes yet, newest first.
+// solutions without notes, newest first
 export function notesBacklog(db, { skipCodechef = true } = {}) {
   const items = [];
   for (const [key, p] of Object.entries(db.problems || {})) {
@@ -152,7 +148,7 @@ export function notesBacklog(db, { skipCodechef = true } = {}) {
   return items.sort((a, b) => String(b.lastSolvedAt).localeCompare(String(a.lastSolvedAt)));
 }
 
-// items: [{ key, ext, markdown }] -> one commit adding those notes files and the notes links.
+// items: [{ key, ext, markdown }]
 export async function commitNotes(gh, branchSetting, items) {
   const { branch, head, commit, db } = await readRepoState(gh, branchSetting);
   if (!head) throw new Error('The repository is empty.');
@@ -165,7 +161,7 @@ export async function commitNotes(gh, branchSetting, items) {
     const path = notePath({ platform: entry.platform, problemId: entry.id, name: entry.name, ext: it.ext });
     const notes = notesByLang(entry);
     notes[it.ext] = path;
-    delete notes['']; // the old one-per-problem notes are replaced by per-language ones
+    delete notes['']; // old format
     entry.notes = notes;
     noteFiles.set(path, it.markdown);
     added.push(`${PLATFORMS[entry.platform].name} ${entry.id} - ${entry.name} (${it.ext})`);
@@ -196,8 +192,7 @@ export async function commitSubmission(gh, branchSetting, sub, now = new Date(),
   };
 }
 
-// ---------- AtCoder difficulty ----------
-// AtCoder shows no difficulty on problems; AtCoder Problems (kenkoooo.com) publishes estimates.
+// AtCoder shows no difficulty, kenkoooo.com has estimates
 
 let atcoderModels = null;
 let atcoderModelsAt = 0;
@@ -212,7 +207,7 @@ export async function atcoderDifficulty(taskId, fetchImpl = fetch) {
     }
     const d = atcoderModels?.[taskId]?.difficulty;
     if (typeof d !== 'number') return null;
-    // Same clipping AtCoder Problems uses so very easy problems don't show negative numbers.
+    // same clipping as AtCoder Problems, avoids negative ratings
     return Math.round(d >= 400 ? d : 400 / Math.exp(1 - d / 400));
   } catch {
     return null;

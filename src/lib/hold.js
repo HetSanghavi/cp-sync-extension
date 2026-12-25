@@ -1,9 +1,8 @@
-// Solutions from contests that are still running wait in a "held" list and are pushed after the
-// contest ends: publishing during a contest breaks every platform's rules. Pure helpers, unit-tested.
+// Solutions from running contests are kept here until the contest ends.
 
 export const HOLD_ALARM = 'cp-sync-release-held';
 
-// item: { key, submission, releaseAt, title }. A newer copy of the same submission replaces the old one.
+// a newer copy of the same submission replaces the old one
 export function addHeld(held, item) {
   return [...held.filter((h) => h.key !== item.key), item].sort((a, b) => a.releaseAt - b.releaseAt);
 }
