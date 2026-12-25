@@ -1,5 +1,6 @@
-// Service worker: receives accepted submissions from the content scripts and commits them to GitHub.
+// Service worker: commits accepted submissions to GitHub.
 
+import { AI_STORED, PROVIDERS, STOP_STATUSES, askAi, directConfig, listModels, savedAi } from './lib/ai.js';
 import { createGitHub, parseRepo } from './lib/github.js';
 import { HOLD_ALARM, addHeld, nextRelease, splitDue } from './lib/hold.js';
 import { planImport } from './lib/importplan.js';
@@ -17,62 +18,35 @@ import {
 const MAX_HISTORY = 40;
 const MAX_SYNCED = 600;
 const MAX_FAILED = 30;
-// ---------- AI notes (optional; settings page section 4) ----------
+// AI notes. The provider is called directly (src/lib/ai.js) unless "server" is selected.
 
-// 127.0.0.1, not "localhost": the server listens on IPv4 only, and localhost can resolve to IPv6.
+// not localhost, it can resolve to IPv6 and the server only listens on IPv4
 const AI_DEFAULT_URL = 'http://127.0.0.1:3000';
-const AI_TIMEOUT_MS = 60_000; // the server gives up after 50 s
+const AI_TIMEOUT_MS = 60_000; // server gives up after 55 s
 
 async function aiSettings() {
-  const s = await chrome.storage.local.get([
-    'aiEnabled',
-    'aiUrl',
-    'aiSecret',
-    'aiSkipCodechef',
-    'aiDailyLimit',
-  ]);
-  const limit = Number(s.aiDailyLimit);
+  const s = await chrome.storage.local.get([...AI_STORED, 'aiSecret', 'aiSkipCodechef']);
+  const { on, ai, missing } = savedAi(s);
   return {
-    enabled: s.aiEnabled === true,
-    url: String(s.aiUrl || AI_DEFAULT_URL).replace(/\/+$/, ''),
-    secret: s.aiSecret || '',
+    enabled: on,
+    missing, // e.g. "no NVIDIA API key is set"
     skipCodechef: s.aiSkipCodechef !== false,
-    // Your own cap. NVIDIA's free tier limits requests per minute (about 40), not per day.
-    dailyLimit: Number.isFinite(limit) && limit > 0 ? Math.floor(limit) : 50,
+    ...(ai || serverConfig(s.aiUrl, s.aiSecret)),
   };
 }
 
-// ---------- daily AI budget ----------
-// AI requests are counted per UTC day against the Daily AI limit setting. Notes for past problems stop a
-// few short of the limit, so solutions you solve later that day still get notes.
-const utcDay = () => new Date().toISOString().slice(0, 10);
-const reserveFor = (limit) => Math.min(10, Math.floor(limit / 5));
+const serverConfig = (url, secret) => ({
+  provider: 'server',
+  url: String(url || AI_DEFAULT_URL).replace(/\/+$/, ''),
+  secret: secret || '',
+});
 
-async function aiUsedToday() {
-  const { aiUsage } = await chrome.storage.local.get('aiUsage');
-  return aiUsage?.day === utcDay() ? aiUsage.count : 0;
-}
-
-async function countAiRequests(n) {
-  if (!n) return;
-  const day = utcDay();
-  const { aiUsage } = await chrome.storage.local.get('aiUsage');
-  const count = (aiUsage?.day === day ? aiUsage.count : 0) + n;
-  await chrome.storage.local.set({ aiUsage: { day, count } });
-}
-
-// When the budget resets: next midnight UTC.
-const nextUtcMidnight = () => {
-  const d = new Date();
-  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1);
-};
-
-// Only new solutions get notes: not imported past ones (solvedAt), and not CodeChef unless allowed.
+// no notes for imports (solvedAt), and CodeChef only if allowed
 const aiWanted = (ai, sub) =>
   ai.enabled && !sub.solvedAt && !(ai.skipCodechef && sub.platform === 'codechef');
 
 function aiHeaders(ai) {
-  // The server refuses requests without X-CP-Sync-Client (web pages can't send it; see backend/guard.js).
+  // see backend/guard.js
   return {
     'Content-Type': 'application/json',
     'X-CP-Sync-Client': 'extension',
@@ -80,33 +54,36 @@ function aiHeaders(ai) {
   };
 }
 
-// -> { markdown } on success, { error } with a reason the user can act on otherwise.
+// returns { markdown }, { missing } or { error }
 async function fetchAiNotes(sub, ai) {
+  if (ai.missing) return { missing: ai.missing };
+  const problem = {
+    platform: sub.platform,
+    platformName: PLATFORMS[sub.platform]?.name || sub.platform,
+    problemId: sub.problemId,
+    name: sub.name,
+    url: sub.url,
+    difficulty: sub.difficulty,
+    topics: sub.topics,
+    language: sub.language,
+    ext: sub.ext,
+    code: sub.code,
+  };
+  if (ai.provider === 'server') return askServer(problem, ai);
+  return askAi(problem, ai);
+}
+
+async function askServer(problem, ai) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), AI_TIMEOUT_MS);
   try {
     const res = await fetch(`${ai.url}/api/analyze`, {
       method: 'POST',
       headers: aiHeaders(ai),
-      body: JSON.stringify({
-        platform: sub.platform,
-        platformName: PLATFORMS[sub.platform]?.name || sub.platform,
-        problemId: sub.problemId,
-        name: sub.name,
-        url: sub.url,
-        difficulty: sub.difficulty,
-        topics: sub.topics,
-        language: sub.language,
-        ext: sub.ext,
-        code: sub.code,
-      }),
+      body: JSON.stringify(problem),
       signal: controller.signal,
     });
     const data = await res.json().catch(() => null);
-    // The server reports how many NVIDIA requests it used (it may try more than one model).
-    await countAiRequests(
-      Number.isFinite(Number(data?.requestsUsed)) ? Number(data.requestsUsed) : res.ok ? 1 : 0,
-    );
     if (!res.ok) {
       return { error: `the AI server said: ${data?.error || `HTTP ${res.status}`}`, status: res.status };
     }
@@ -120,8 +97,31 @@ async function fetchAiNotes(sub, ai) {
   }
 }
 
-async function testAi({ url, secret }) {
-  const ai = { url: String(url || AI_DEFAULT_URL).replace(/\/+$/, ''), secret: secret || '' };
+// sample for the "Test AI notes" button
+const SAMPLE = {
+  platform: 'codeforces',
+  platformName: 'Codeforces',
+  problemId: '4A',
+  name: 'Watermelon',
+  url: 'https://codeforces.com/problemset/problem/4/A',
+  difficulty: 800,
+  topics: ['Math'],
+  language: 'C++17',
+  ext: 'cpp',
+  code: '#include <iostream>\nint main() {\n  int w;\n  std::cin >> w;\n  std::cout << (w > 2 && w % 2 == 0 ? "YES" : "NO");\n}\n',
+};
+
+async function testAi(msg) {
+  if (!Object.hasOwn(PROVIDERS, msg.provider ?? '')) return testServer(msg);
+  const ai = directConfig(msg.provider, msg);
+  const startedAt = Date.now();
+  const { markdown, error } = await askAi(SAMPLE, ai);
+  if (!markdown) return { ok: false, error: `${error[0].toUpperCase()}${error.slice(1)}.` };
+  return { ok: true, model: ai.model, seconds: (Date.now() - startedAt) / 1000 };
+}
+
+async function testServer({ url, secret }) {
+  const ai = serverConfig(url, secret);
   try {
     const res = await fetch(`${ai.url}/health`, {
       headers: aiHeaders(ai),
@@ -130,7 +130,7 @@ async function testAi({ url, secret }) {
     const data = await res.json();
     if (!data?.ok) throw new Error('unexpected answer');
     if (!data.hasApiKey) {
-      return { ok: false, error: 'The AI server is running, but backend/.env has no NVIDIA_API_KEY.' };
+      return { ok: false, error: 'The AI server is running, but backend/.env has no API key.' };
     }
     return { ok: true, model: data.model };
   } catch {
@@ -141,13 +141,19 @@ async function testAi({ url, secret }) {
   }
 }
 
-// What happened with notes, for the toast and the popup. Null when the AI wasn't asked.
-const aiNoteText = (outcome) =>
-  !outcome ? null : outcome.markdown ? 'AI notes added.' : `AI notes skipped: ${outcome.error}.`;
+// text for the toast and popup, null = nothing to show
+async function aiNoteText(outcome) {
+  if (!outcome) return null;
+  if (outcome.markdown) return 'AI notes added.';
+  if (!outcome.missing) return `AI notes skipped: ${outcome.error}.`;
+  // only mention the missing key once
+  const { aiKeyAlerted } = await store.get('aiKeyAlerted');
+  if (aiKeyAlerted) return null;
+  await store.set({ aiKeyAlerted: true });
+  return `AI notes skipped: ${outcome.missing}. Add it in CP Sync settings (section 4) to get notes; until then, your solutions are pushed without them.`;
+}
 
-// ---------- AI notes for past problems (notes/notes.html) ----------
-// The page drives the run, one solution at a time, so it can show progress and be stopped; the code
-// is read from your GitHub repo, so the coding sites are never contacted.
+// Past problems page (notes/notes.html). The code is read from the GitHub repo.
 
 let defaultBranch = null;
 async function branchOf(gh, config) {
@@ -165,12 +171,10 @@ async function notesBacklogMsg() {
     return {
       ok: true,
       aiEnabled: ai.enabled,
+      aiMissing: ai.missing,
       skipCodechef: ai.skipCodechef,
       items: notesBacklog(db, { skipCodechef: ai.skipCodechef }),
-      usedToday: await aiUsedToday(),
-      dailyLimit: ai.dailyLimit,
-      reserve: reserveFor(ai.dailyLimit),
-      resetsAt: nextUtcMidnight(),
+      gapMs: ai.gapMs || null, // pause between requests
       repo: `${config.owner}/${config.repo}`,
     };
   } catch (e) {
@@ -178,21 +182,13 @@ async function notesBacklogMsg() {
   }
 }
 
-// One solution: read its code from GitHub and ask the AI. `stop` tells the page not to go on.
+// stop = tell the page not to continue
 async function notesForPastMsg({ item }) {
   const config = await getConfig();
   if (!config) return { ok: false, stop: true, error: NOT_SET_UP };
   const ai = await aiSettings();
   if (!ai.enabled) return { ok: false, stop: true, error: 'AI notes are turned off in CP Sync settings.' };
-  const used = await aiUsedToday();
-  if (used >= ai.dailyLimit - reserveFor(ai.dailyLimit)) {
-    return {
-      ok: false,
-      stop: true,
-      budget: true,
-      error: `Today's AI budget for past problems is used up (${used} of ${ai.dailyLimit}; ${reserveFor(ai.dailyLimit)} are kept for new solutions).`,
-    };
-  }
+  if (ai.missing) return { ok: false, stop: true, error: `${ai.missing} (CP Sync settings, section 4)` };
   try {
     const gh = createGitHub(config);
     const text = await gh.readFile(item.path, await branchOf(gh, config));
@@ -212,8 +208,8 @@ async function notesForPastMsg({ item }) {
       ai,
     );
     if (outcome.markdown) return { ok: true, markdown: outcome.markdown };
-    // 429: NVIDIA's rate limit; 401/403: bad key. Going on would only fail again.
-    return { ok: false, stop: [401, 403, 429].includes(outcome.status), error: outcome.error };
+    // rate limit, bad key etc. would fail for the next one too
+    return { ok: false, stop: STOP_STATUSES.includes(outcome.status), error: outcome.error };
   } catch (e) {
     return { ok: false, error: friendlyError(e) };
   }
@@ -237,7 +233,7 @@ async function saveNotesMsg({ notes }) {
   }
 }
 
-// Syncs run one at a time so two quick ACs never race each other on the same branch.
+// one sync at a time, otherwise two quick ACs race on the same branch
 let chain = Promise.resolve();
 function enqueue(task) {
   const run = chain.then(task, task);
@@ -293,19 +289,19 @@ function friendlyError(e) {
 const labelOf = (raw) => `${PLATFORMS[raw.platform]?.name || raw.platform} ${raw.problemId} - ${raw.name}`;
 const isHeldBack = (raw) => Number(raw.releaseAt) > Date.now();
 
-// ---------- holding solutions until their contest ends ----------
+// Contest hold
 
 async function scheduleRelease(held) {
   const next = nextRelease(held);
   if (next == null) return chrome.alarms.clear(HOLD_ALARM);
-  // Alarms can't fire sooner than ~30s; if Chrome is closed then, it fires when Chrome starts.
+  // alarms need at least ~30s. If Chrome is closed, it fires on the next start
   return chrome.alarms.create(HOLD_ALARM, { when: Math.max(next, Date.now() + 60_000) });
 }
 
 async function holdBack(raws) {
   let { held = [] } = await store.get('held');
   for (const raw of raws) {
-    prepareSubmission(raw); // reject broken submissions now, not when the contest ends
+    prepareSubmission(raw); // throws if the submission is broken
     held = addHeld(held, {
       key: submissionKey(raw),
       submission: raw,
@@ -317,7 +313,7 @@ async function holdBack(raws) {
   await scheduleRelease(held);
 }
 
-// Pushes held solutions whose contest is over, in one commit.
+// push everything whose contest has ended, in one commit
 async function releaseHeld() {
   const { held = [] } = await store.get('held');
   const { due, rest } = splitDue(held, Date.now() + 30_000);
@@ -338,7 +334,7 @@ async function releaseHeld() {
   }
   const ai = await aiSettings();
   const aiOutcomes = new Map();
-  // AI notes for live solutions held during a contest (made now, after it ended); imported ones get none.
+  // imported solutions don't get notes
   const notesFor = async (s) => {
     if (!aiWanted(ai, s)) return null;
     const outcome = await fetchAiNotes(s, ai);
@@ -362,7 +358,7 @@ async function releaseHeld() {
       url = result.commitUrl || null;
       await store.set({ syncedIds: [...ready.map((r) => r.key), ...syncedIds].slice(0, MAX_SYNCED) });
     }
-    // Re-read: a new solution may have been held while this commit was running.
+    // re-read, something may have been held in the meantime
     const { held: latest = [] } = await store.get('held');
     const left = latest.filter((h) => !due.some((d) => d.key === h.key));
     await store.set({ held: left });
@@ -372,7 +368,7 @@ async function releaseHeld() {
         platform: r.sub.platform,
         title: `${r.title} (contest ended)`,
         url: url || `https://github.com/${config.owner}/${config.repo}`,
-        note: aiNoteText(aiOutcomes.get(r.sub)),
+        note: await aiNoteText(aiOutcomes.get(r.sub)),
       });
     await scheduleRelease(left);
   } catch (e) {
@@ -416,7 +412,7 @@ async function syncOne(raw) {
     const gh = createGitHub(config);
     const ai = await aiSettings();
     let aiOutcome = null;
-    // Called inside the commit only when this code is new (not for an identical resubmit).
+    // only called when the code is new
     const notesFor = aiWanted(ai, sub)
       ? async (s) => {
           aiOutcome = await fetchAiNotes(s, ai);
@@ -436,7 +432,7 @@ async function syncOne(raw) {
 
     await store.set({ syncedIds: [key, ...syncedIds].slice(0, MAX_SYNCED) });
     await updateFailed((f) => f.filter((x) => submissionKey(x.submission) !== key));
-    const aiNote = aiNoteText(aiOutcome);
+    const aiNote = await aiNoteText(aiOutcome);
     await addHistory({
       status: result.changed ? 'pushed' : 'unchanged',
       platform: raw.platform,
@@ -458,7 +454,7 @@ async function syncOne(raw) {
   }
 }
 
-// ---------- importing past submissions ----------
+// Import
 
 const NOT_SET_UP = 'Not set up yet. Open CP Sync settings and add your GitHub token and repository.';
 
@@ -473,7 +469,6 @@ async function withRetry(fn) {
   }
 }
 
-// Which problems are already in the repo, so importers can skip them early.
 async function importInfo() {
   const config = await getConfig();
   if (!config) return { ok: false, error: NOT_SET_UP };
@@ -558,15 +553,14 @@ async function syncBatch({ platform, submissions }) {
     });
     return { ok: true, pushed: n, held: later.length, invalid, url: result.commitUrl };
   } catch (e) {
-    // Nothing from this batch was marked as done, so running the import again picks it up.
+    // nothing was marked as synced, so running it again picks this up
     const error = `${friendlyError(e).replace(/\.?$/, '.')} Run the import again; it continues where it stopped.`;
     await addHistory({ status: 'error', platform, title: `Import of ${n} ${name} solutions`, error });
     return { ok: false, error };
   }
 }
 
-// AtCoder Problems' problems.json can't be read from atcoder.jp (no CORS header), but the extension
-// itself has permission for kenkoooo.com, so the AtCoder submission list is fetched here.
+// kenkoooo.com can't be read from atcoder.jp (no CORS header), so it's done here
 const KENKOOOO = 'https://kenkoooo.com/atcoder';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -575,7 +569,7 @@ async function atcoderHistory({ user }) {
     const res = await fetch(`${KENKOOOO}/resources/problems.json`);
     if (!res.ok) throw new Error(`AtCoder Problems answered ${res.status}`);
     const names = Object.fromEntries((await res.json()).map((p) => [p.id, p.name]));
-    // Contest times, so solutions from contests still running are held back.
+    // contest times for the hold check
     const contests = {};
     try {
       const cr = await fetch(`${KENKOOOO}/resources/contests.json`);
@@ -605,7 +599,7 @@ async function atcoderHistory({ user }) {
       }
       if (page.length < 500) break;
       from = page[page.length - 1].epoch_second + 1;
-      await sleep(1100); // AtCoder Problems asks for at least 1s between calls
+      await sleep(1100); // they ask for 1s between calls
     }
     return { ok: true, submissions };
   } catch (e) {
@@ -668,6 +662,10 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   }
   if (msg?.type === 'testAi') {
     testAi(msg).then(sendResponse);
+    return true;
+  }
+  if (msg?.type === 'aiModels' && Object.hasOwn(PROVIDERS, msg.provider ?? '')) {
+    listModels(directConfig(msg.provider, msg)).then(sendResponse);
     return true;
   }
   if (msg?.type === 'importInfo') {

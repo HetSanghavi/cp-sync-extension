@@ -55,6 +55,7 @@ h2 {
   gap: 8px;
 }
 #importBox p,
+#aiKeyBox p,
 #pastNotesBox p {
   margin: 4px 0 8px;
 }

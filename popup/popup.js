@@ -1,3 +1,5 @@
+import { AI_STORED, savedAi } from '../src/lib/ai.js';
+
 const $ = (id) => document.getElementById(id);
 
 function ago(t) {
@@ -32,7 +34,7 @@ async function render() {
     list.replaceChildren();
     for (const h of held.slice(0, 8)) {
       const li = document.createElement('li');
-      li.textContent = `${h.title} — after ${when(h.releaseAt)}`;
+      li.textContent = `${h.title} (after ${when(h.releaseAt)})`;
       list.append(li);
     }
   }
@@ -89,7 +91,6 @@ async function render() {
       item.append(err);
     }
     if (h.note) {
-      // "AI notes added." or "AI notes skipped: <reason>."
       const note = document.createElement('div');
       note.className = h.note.startsWith('AI notes skipped') ? 'err' : 'meta';
       note.textContent = h.note;
@@ -100,10 +101,10 @@ async function render() {
   }
 }
 
-// Asks the current tab's CP Sync script (if any) whether it can import from this site.
+// ask the current tab if it can import
 async function setupImport() {
   const { token, repo } = await chrome.storage.local.get(['token', 'repo']);
-  if (!token || !repo) return; // the "Set up" card is showing instead
+  if (!token || !repo) return; // setup card is shown
   const box = $('importBox');
   const text = $('importText');
   const btn = $('importBtn');
@@ -115,7 +116,7 @@ async function setupImport() {
     tabId = tab?.id;
     if (tabId != null) info = await chrome.tabs.sendMessage(tabId, { type: 'cpsync:probe' });
   } catch {
-    info = null; // no CP Sync script on this page
+    info = null; // not a supported page
   }
   if (!info?.platform) {
     text.textContent =
@@ -158,11 +159,18 @@ $('dismissBtn').addEventListener('click', async () => {
   await chrome.runtime.sendMessage({ type: 'clearFailed' });
   render();
 });
-// Shown once AI notes are turned on and a repo is set up.
-async function setupPastNotes() {
-  const { token, repo, aiEnabled } = await chrome.storage.local.get(['token', 'repo', 'aiEnabled']);
-  $('pastNotesBox').hidden = !(token && repo && aiEnabled);
+// past problems card, or a reminder if there's no key
+async function setupAiNotes() {
+  const { token, repo, ...s } = await chrome.storage.local.get(['token', 'repo', ...AI_STORED]);
+  const { on, missing } = savedAi(s);
+  const show = Boolean(token && repo && on);
+  $('pastNotesBox').hidden = !show || Boolean(missing);
+  $('aiKeyBox').hidden = !show || !missing;
+  if (missing)
+    $('aiKeyText').textContent =
+      `${missing[0].toUpperCase()}${missing.slice(1)}. Your solutions are pushed without notes until you add it.`;
 }
+$('aiKeyBtn').addEventListener('click', () => chrome.runtime.openOptionsPage());
 $('pastNotesBtn').addEventListener('click', () => {
   chrome.tabs.create({ url: chrome.runtime.getURL('notes/notes.html') });
   window.close();
@@ -171,4 +179,4 @@ $('pastNotesBtn').addEventListener('click', () => {
 chrome.storage.onChanged.addListener(render);
 render();
 setupImport();
-setupPastNotes();
+setupAiNotes();

@@ -1,6 +1,4 @@
-// "AI notes for past problems" through the real background worker: the backlog, reading code from
-// GitHub, the daily budget, stopping on NVIDIA's rate limit, and saving notes in one commit.
-// chrome.* is stubbed; GitHub and the AI server are faked behind fetch.
+// AI notes for past problems through background.js
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 
@@ -18,7 +16,7 @@ const json = (status, body) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
 const aiCalls = [];
-let ai = () => json(200, { success: true, markdown: '# AI notes\n', requestsUsed: 1 });
+let ai = () => json(200, { success: true, markdown: '# AI notes\n' });
 
 globalThis.fetch = async (url, init = {}) => {
   const u = new URL(url);
@@ -86,7 +84,7 @@ globalThis.chrome = {
 await import(new URL('../src/background.js', import.meta.url).href);
 const send = (msg) => new Promise((res) => listeners.msg(msg, {}, res));
 
-// Some solutions already in the repo (pushed while AI notes were off).
+// solutions already in the repo
 const solve = (id, over = {}) =>
   send({
     type: 'syncBatch',
@@ -116,31 +114,34 @@ await solve(4, {
   language: 'C++',
 });
 
-// 1) AI notes off: the page is told so
+// no key, or turned off
 let b = await send({ type: 'notesBacklog' });
 assert.equal(b.ok, true);
-assert.equal(b.aiEnabled, false);
+assert.equal(b.aiMissing, 'no NVIDIA API key is set');
+let r = await send({ type: 'notesForPast', item: b.items[0] });
+assert.equal(r.stop, true);
+assert.match(r.error, /^no NVIDIA API key is set/);
+Object.assign(data, { aiProvider: 'nvidia', aiEnabled: false });
+assert.equal((await send({ type: 'notesBacklog' })).aiEnabled, false);
+delete data.aiProvider;
+assert.equal(aiCalls.length, 0);
 
-// 2) on: 3 solutions need notes (CodeChef skipped), newest first; the budget is shown
-data.aiEnabled = true;
+// 3 need notes (CodeChef is skipped), newest first
+Object.assign(data, { aiEnabled: true, aiProvider: 'server' });
 b = await send({ type: 'notesBacklog' });
 assert.deepEqual(
   b.items.map((i) => i.id),
   ['3A', '2A', '1A'],
 );
-assert.equal(b.usedToday, 0);
-assert.equal(b.dailyLimit, 50);
-assert.equal(b.reserve, 10);
 
-// 3) one solution: the original code is read from GitHub (without our header) and sent to the AI
-let r = await send({ type: 'notesForPast', item: b.items[0] });
+// code is sent without our header
+r = await send({ type: 'notesForPast', item: b.items[0] });
 assert.equal(r.ok, true);
 assert.equal(r.markdown, '# AI notes\n');
 assert.equal(aiCalls.at(-1).code, 'int main(){ return 3; }\n');
 assert.equal(aiCalls.at(-1).problemId, '3A');
-assert.equal((await send({ type: 'notesBacklog' })).usedToday, 1);
 
-// 4) saving: one commit adds the notes file and the link
+// saved in one commit
 const s = await send({
   type: 'saveNotes',
   notes: [{ key: b.items[0].key, ext: 'cpp', markdown: r.markdown }],
@@ -151,30 +152,14 @@ assert.equal(commitLog.at(-1), 'Add AI notes for 1 past problem');
 assert.equal(files().get('Solutions/Codeforces/3A - Problem 3.cpp.md'), '# AI notes\n');
 assert.equal((await send({ type: 'notesBacklog' })).items.length, 2);
 
-// 5) NVIDIA's rate limit: the page is told to stop, and every model the server tried is counted
-ai = () => json(429, { success: false, error: 'NVIDIA rate limit reached', requestsUsed: 1 });
+// rate limit: stop
+ai = () => json(429, { success: false, error: 'NVIDIA rate limit reached' });
 r = await send({ type: 'notesForPast', item: b.items[1] });
 assert.equal(r.ok, false);
 assert.equal(r.stop, true);
 assert.match(r.error, /NVIDIA rate limit reached/);
-assert.equal((await send({ type: 'notesBacklog' })).usedToday, 2);
 
-// 6) an ordinary failure doesn't stop the run
-ai = () => json(502, { success: false, error: 'model failed', requestsUsed: 3 });
+// other errors don't stop the run
+ai = () => json(502, { success: false, error: 'model failed' });
 r = await send({ type: 'notesForPast', item: b.items[1] });
 assert.equal(r.stop, false);
-assert.equal((await send({ type: 'notesBacklog' })).usedToday, 5);
-
-// 7) the daily budget: stops 10 short of the limit, without calling the AI
-data.aiDailyLimit = 15; // reserve = 3, so past problems may use 12
-data.aiUsage = { day: new Date().toISOString().slice(0, 10), count: 12 };
-const callsBefore = aiCalls.length;
-r = await send({ type: 'notesForPast', item: b.items[1] });
-assert.equal(r.stop, true);
-assert.equal(r.budget, true);
-assert.match(r.error, /used up \(12 of 15; 3 are kept for new solutions\)/);
-assert.equal(aiCalls.length, callsBefore);
-
-// 8) yesterday's count doesn't carry over
-data.aiUsage = { day: '2000-01-01', count: 999 };
-assert.equal((await send({ type: 'notesBacklog' })).usedToday, 0);

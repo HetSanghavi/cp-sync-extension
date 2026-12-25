@@ -1,3 +1,12 @@
+import {
+  AI_STORED,
+  PROVIDERS,
+  directConfig,
+  missingSetup,
+  normalizeBaseUrl,
+  savedAi,
+} from '../src/lib/ai.js';
+
 const $ = (id) => document.getElementById(id);
 const PLATFORMS = {
   codeforces: 'Codeforces',
@@ -14,14 +23,62 @@ function setStatus(text, kind = '') {
   s.className = kind;
 }
 
-function setAiStatus(text, kind = '') {
-  const s = $('aiStatus');
-  s.textContent = text;
-  s.className = `small ${kind}`;
+function setSmall(id, text, kind = '') {
+  $(id).textContent = text;
+  $(id).className = `small ${kind}`;
+}
+const setAiStatus = (text, kind) => setSmall('aiStatus', text, kind);
+const setModelStatus = (text, kind) => setSmall('modelStatus', text, kind);
+
+// every provider keeps its own key and model
+const aiKeys = {};
+const aiModels = {};
+let shownProvider = null;
+
+function rememberProvider() {
+  if (!PROVIDERS[shownProvider]) return;
+  aiKeys[shownProvider] = $('aiKey').value.trim();
+  aiModels[shownProvider] = $('aiModel').value.trim();
 }
 
-// "localhost:3000/", "http://localhost:3000/api/analyze" -> "http://127.0.0.1:3000". The server
-// listens on 127.0.0.1 only, and "localhost" can resolve to the IPv6 address instead.
+function showProvider(id) {
+  shownProvider = id;
+  const p = PROVIDERS[id];
+  $('aiProvider').value = id;
+  $('aiDirect').hidden = !p;
+  $('aiServer').hidden = Boolean(p);
+  $('aiModelList').replaceChildren();
+  setModelStatus('');
+  setAiStatus('');
+  if (!p) {
+    $('aiAbout').textContent =
+      'For the CP Sync AI server in backend/. It has to be running (cd backend && npm start) while you solve; the key and the model are set in backend/.env.';
+    $('aiPrivacy').textContent =
+      "Privacy: your code and the problem's name and link go to your server, and from there to the AI it uses. Your code is public on GitHub anyway.";
+    return;
+  }
+  $('aiAbout').textContent = p.about;
+  $('aiBaseUrlRow').hidden = id !== 'custom';
+  $('aiKeyLink').hidden = !p.keyUrl;
+  if (p.keyUrl) $('aiKeyLink').href = p.keyUrl;
+  $('aiKey').value = aiKeys[id] || '';
+  $('aiModel').value = aiModels[id] || p.model;
+  $('aiModel').placeholder = p.model || 'model name';
+  $('aiPrivacy').textContent =
+    `Privacy: your code and the problem's name and link go to ${id === 'custom' ? 'that provider' : p.name}, which may log them. Your code is public on GitHub anyway. The key is stored only in this browser and is sent only to ${id === 'custom' ? 'that address' : new URL(p.url).host}.`;
+}
+
+// form values, saved or not
+const currentAi = () =>
+  directConfig(shownProvider, {
+    key: $('aiKey').value,
+    model: $('aiModel').value,
+    baseUrl: $('aiBaseUrl').value,
+  });
+
+const sentence = (text) => `${text[0].toUpperCase()}${text.slice(1)}.`;
+
+// the server only listens on 127.0.0.1, localhost can be IPv6
 function normalizeAiUrl(input) {
   let s = String(input || '').trim();
   if (!s) return AI_DEFAULT_URL;
@@ -35,8 +92,7 @@ function normalizeAiUrl(input) {
   }
 }
 
-// 127.0.0.1 is allowed in the manifest; a server elsewhere (e.g. on Vercel) needs the user's OK.
-// Must run straight from a click, which is why it's called from the button and Save handlers.
+// needs a user gesture, only call it from click/submit handlers
 async function allowAiOrigin(url) {
   const origin = `${new URL(url).origin}/*`;
   if (new URL(url).hostname === '127.0.0.1') return true;
@@ -44,6 +100,7 @@ async function allowAiOrigin(url) {
 }
 
 function readForm() {
+  rememberProvider();
   const enabled = {};
   for (const key of Object.keys(PLATFORMS)) enabled[key] = $(`p-${key}`).checked;
   return {
@@ -54,9 +111,12 @@ function readForm() {
     enabled,
     aiEnabled: $('aiEnabled').checked,
     aiSkipCodechef: $('aiSkipCodechef').checked,
+    aiProvider: shownProvider,
+    aiKeys: { ...aiKeys },
+    aiModels: { ...aiModels },
+    aiBaseUrl: normalizeBaseUrl($('aiBaseUrl').value) || '',
     aiUrl: normalizeAiUrl($('aiUrl').value),
     aiSecret: $('aiSecret').value.trim(),
-    aiDailyLimit: Math.max(1, Math.floor(Number($('aiDailyLimit').value) || 50)),
   };
 }
 
@@ -67,21 +127,24 @@ async function load() {
     'token',
     'cfHandle',
     'enabled',
-    'aiEnabled',
+    ...AI_STORED,
     'aiSkipCodechef',
-    'aiUrl',
     'aiSecret',
-    'aiDailyLimit',
   ]);
   $('repo').value = s.repo || '';
   $('branch').value = s.branch || '';
   $('token').value = s.token || '';
   $('cfHandle').value = s.cfHandle || '';
-  $('aiEnabled').checked = s.aiEnabled === true;
+  $('aiEnabled').checked = savedAi(s).on;
   $('aiSkipCodechef').checked = s.aiSkipCodechef !== false;
   $('aiUrl').value = s.aiUrl && s.aiUrl !== AI_DEFAULT_URL ? s.aiUrl : '';
   $('aiSecret').value = s.aiSecret || '';
-  $('aiDailyLimit').value = s.aiDailyLimit && s.aiDailyLimit !== 50 ? s.aiDailyLimit : '';
+  $('aiBaseUrl').value = s.aiBaseUrl || '';
+  Object.assign(aiKeys, s.aiKeys);
+  Object.assign(aiModels, s.aiModels);
+  for (const [id, { name }] of [...Object.entries(PROVIDERS), ['server', { name: 'My own CP Sync server' }]])
+    $('aiProvider').append(new Option(name, id));
+  showProvider(savedAi(s).provider);
   const box = $('platforms');
   for (const [key, name] of Object.entries(PLATFORMS)) {
     const label = document.createElement('label');
@@ -94,8 +157,7 @@ async function load() {
   }
 }
 
-// Asks the background worker. If it doesn't answer (for example, Chrome still runs an older copy of
-// CP Sync until the extension is reloaded), say so instead of staying on "Checking…" forever.
+// no answer usually means Chrome still runs the old version
 async function askBackground(msg, ms) {
   const noAnswer = {
     ok: false,
@@ -130,12 +192,30 @@ async function test() {
 }
 
 async function testAi() {
+  if (shownProvider === 'server') return testAiServer();
+  const ai = currentAi();
+  const missing = missingSetup(ai);
+  if (missing) return setAiStatus(sentence(missing), 'error');
+  if (!(await allowAiOrigin(ai.url)))
+    return setAiStatus(`CP Sync wasn't allowed to contact ${ai.name}.`, 'error');
+  setAiStatus('Writing a sample note…');
+  const { provider, key, model, url } = ai;
+  // background gives up after 55 s
+  const r = await askBackground({ type: 'testAi', provider, key, model, baseUrl: url }, 65_000);
+  if (shownProvider !== provider) return; // provider changed meanwhile
+  setAiStatus(
+    r.ok ? `It works: ${r.model} wrote a sample note in ${r.seconds.toFixed(1)} s.` : r.error,
+    r.ok ? 'ok' : 'error',
+  );
+}
+
+async function testAiServer() {
   const { aiUrl, aiSecret } = readForm();
   if (!aiUrl) return setAiStatus('That AI server address is not valid.', 'error');
   if (!(await allowAiOrigin(aiUrl)))
     return setAiStatus(`CP Sync wasn't allowed to contact ${aiUrl}.`, 'error');
   setAiStatus('Checking…');
-  // The background gives up on the server after 8 s, so 15 s means the background itself didn't answer.
+  // background gives up after 8 s
   const r = await askBackground({ type: 'testAi', url: aiUrl, secret: aiSecret }, 15_000);
   setAiStatus(
     r.ok ? `The AI server at ${aiUrl} is running (model: ${r.model}).` : r.error,
@@ -143,18 +223,62 @@ async function testAi() {
   );
 }
 
+async function showModels() {
+  const ai = currentAi();
+  const missing = missingSetup(ai, { needModel: false });
+  if (missing) return setModelStatus(sentence(missing), 'error');
+  if (!(await allowAiOrigin(ai.url)))
+    return setModelStatus(`CP Sync wasn't allowed to contact ${ai.name}.`, 'error');
+  setModelStatus('Loading…');
+  const { provider, key, url } = ai;
+  const r = await askBackground({ type: 'aiModels', provider, key, baseUrl: url }, 20_000);
+  if (shownProvider !== provider) return;
+  if (!r.ok) return setModelStatus(r.error, 'error');
+  $('aiModelList').replaceChildren(...r.models.map((id) => new Option(id, id)));
+  setModelStatus(
+    `${r.models.length} models found. Clear the box to see them all, or type to search. Some may not be chat models, so test your choice.`,
+    'ok',
+  );
+}
+
+// error text or null
+async function aiProblem(data) {
+  if (data.aiProvider === 'server') {
+    if (!data.aiUrl) return 'That AI server address is not valid';
+    return (await allowAiOrigin(data.aiUrl)) ? null : `CP Sync wasn't allowed to contact ${data.aiUrl}`;
+  }
+  const ai = currentAi();
+  return (await allowAiOrigin(ai.url)) ? null : `CP Sync wasn't allowed to contact ${ai.name}`;
+}
+
 $('test').addEventListener('click', test);
 $('testAi').addEventListener('click', testAi);
+$('showModels').addEventListener('click', showModels);
+// key entered, so turn notes on
+$('aiKey').addEventListener('change', () => {
+  if ($('aiKey').value.trim()) $('aiEnabled').checked = true;
+});
+$('aiProvider').addEventListener('change', () => {
+  rememberProvider();
+  showProvider($('aiProvider').value);
+});
 $('form').addEventListener('submit', async (e) => {
   e.preventDefault();
   const data = readForm();
-  if (!data.aiUrl) {
-    setAiStatus('That AI server address is not valid, so it was not saved.', 'error');
-    data.aiUrl = AI_DEFAULT_URL;
-  } else if (data.aiEnabled && !(await allowAiOrigin(data.aiUrl))) {
-    setAiStatus(`CP Sync wasn't allowed to contact ${data.aiUrl}; AI notes stay off.`, 'error');
-    data.aiEnabled = false;
+  // no key: save anyway, solutions go out without notes
+  const missing = data.aiProvider === 'server' ? null : missingSetup(currentAi());
+  if (data.aiEnabled && missing) {
+    setAiStatus(
+      `${sentence(missing)} Your solutions will be pushed without AI notes until you add it.`,
+      'error',
+    );
+  } else {
+    const problem = data.aiEnabled ? await aiProblem(data) : null;
+    setAiStatus(problem ? `${problem}, so AI notes stay off.` : '', 'error');
+    if (problem) data.aiEnabled = false;
+    data.aiKeyAlerted = false; // remind again if the key gets removed
   }
+  data.aiUrl ||= AI_DEFAULT_URL;
   await chrome.storage.local.set(data);
   $('aiEnabled').checked = data.aiEnabled;
   const ok = await test();

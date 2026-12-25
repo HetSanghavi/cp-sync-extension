@@ -1,10 +1,8 @@
-// AI notes through the real background worker: chrome.* is stubbed, and both GitHub and the AI server
-// are faked behind fetch. Covers the settings (off by default, CodeChef skipped, custom address and
-// secret), visible reasons when notes are skipped, and no AI call for an identical resubmit.
+// AI notes through background.js with a fake GitHub and AI server
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 
-// ---- fake GitHub REST API + fake AI server behind fetch ----
+// fake GitHub API and AI server
 const sha = (s) => createHash('sha1').update(s).digest('hex');
 const trees = new Map();
 const commits = new Map();
@@ -60,7 +58,7 @@ head = sha('c0');
 commits.set(head, { tree: saveTree(new Map([['README.md', '# hi\n']])) });
 const files = () => trees.get(commits.get(head).tree);
 
-// ---- chrome stub ----
+// chrome stub
 const data = { token: 'github_pat_test', repo: 'me/dsa-solutions' };
 const listeners = {};
 globalThis.chrome = {
@@ -99,14 +97,24 @@ const sub = (over = {}) => ({
   ...over,
 });
 
-// 1) AI notes are off until turned on in settings
+// no key: pushed, with a note about it only the first time
 let r = await send({ type: 'sync', submission: sub() });
 assert.equal(r.status, 'pushed');
+assert.match(r.aiNote, /^AI notes skipped: no NVIDIA API key is set\. Add it in CP Sync settings/);
+r = await send({ type: 'sync', submission: sub({ code: 'int main(){ return 9; }' }) });
+assert.equal(r.status, 'pushed');
 assert.equal(r.aiNote, null);
+assert.equal(data.history[0].note, null);
+// turned off: no message
+Object.assign(data, { aiProvider: 'nvidia', aiEnabled: false, aiKeyAlerted: false });
+r = await send({ type: 'sync', submission: sub({ code: 'int main(){ return 8; }' }) });
+assert.equal(r.status, 'pushed');
+assert.equal(r.aiNote, null);
+delete data.aiProvider;
 assert.equal(aiCalls.length, 0);
 
-// 2) turned on: the notes are written next to the solution, and the toast says so
-data.aiEnabled = true;
+// own server: notes are added
+Object.assign(data, { aiEnabled: true, aiProvider: 'server' });
 r = await send({ type: 'sync', submission: sub({ code: 'int main(){ return 0; }' }) });
 assert.equal(r.status, 'pushed');
 assert.equal(r.aiNote, 'AI notes added.');
@@ -117,12 +125,12 @@ assert.equal(aiCalls[0].body.problemId, '4A');
 assert.equal(files().get('Solutions/Codeforces/4A - Watermelon.cpp.md'), '# AI notes\n');
 assert.equal(data.history[0].note, 'AI notes added.');
 
-// 3) identical resubmit: no AI call and nothing to commit
+// same code again: no AI call, no commit
 r = await send({ type: 'sync', submission: sub({ code: 'int main(){ return 0; }' }) });
 assert.equal(r.status, 'unchanged');
 assert.equal(aiCalls.length, 1);
 
-// 4) AI server not running: the solution still goes out, and the reason is shown
+// server not running: still pushed
 ai = () => Promise.reject(new TypeError('fetch failed'));
 r = await send({ type: 'sync', submission: sub({ code: 'int main(){ return 1; }' }) });
 assert.equal(r.status, 'pushed');
@@ -132,12 +140,12 @@ assert.match(
 );
 assert.match(data.history[0].note, /^AI notes skipped/);
 
-// 5) the server reports a problem (e.g. the free daily limit): its message is passed on
+// error from the server is shown
 ai = () => json(429, { success: false, error: 'NVIDIA rate limit reached' });
 r = await send({ type: 'sync', submission: sub({ code: 'int main(){ return 2; }' }) });
 assert.equal(r.aiNote, 'AI notes skipped: the AI server said: NVIDIA rate limit reached.');
 
-// 6) CodeChef is skipped unless allowed
+// CodeChef is skipped by default
 ai = () => json(200, { success: true, markdown: '# CodeChef notes\n' });
 const before = aiCalls.length;
 const cc = {
@@ -156,21 +164,21 @@ r = await send({ type: 'sync', submission: sub({ ...cc, code: 'int main(){ retur
 assert.equal(r.aiNote, 'AI notes added.');
 assert.equal(aiCalls.length, before + 1);
 
-// 7) a server put online: its address and the secret are used
+// online server with a secret
 data.aiUrl = 'https://ai.example.com';
 data.aiSecret = 'shh';
 r = await send({ type: 'sync', submission: sub({ code: 'int main(){ return 4; }' }) });
 assert.equal(aiCalls.at(-1).url, 'https://ai.example.com/api/analyze');
 assert.equal(aiCalls.at(-1).headers['X-CP-Sync-Secret'], 'shh');
 
-// 8) "Test AI server" in settings
+// test button
 ai = () => json(200, { ok: true, model: 'nvidia/nemotron-3.5-super-vl-120b-a12b', hasApiKey: true });
 assert.deepEqual(await send({ type: 'testAi', url: 'http://127.0.0.1:3000' }), {
   ok: true,
   model: 'nvidia/nemotron-3.5-super-vl-120b-a12b',
 });
 ai = () => json(200, { ok: true, model: 'nvidia/nemotron-3.5-super-vl-120b-a12b', hasApiKey: false });
-assert.match((await send({ type: 'testAi', url: 'http://127.0.0.1:3000' })).error, /no NVIDIA_API_KEY/);
+assert.match((await send({ type: 'testAi', url: 'http://127.0.0.1:3000' })).error, /no API key/);
 ai = () => Promise.reject(new TypeError('fetch failed'));
 assert.match(
   (await send({ type: 'testAi', url: 'http://127.0.0.1:3000' })).error,

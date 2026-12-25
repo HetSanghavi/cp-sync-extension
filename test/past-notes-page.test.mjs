@@ -1,12 +1,10 @@
-// The "AI notes for past problems" page (notes/notes.js): saving every 5 notes, stopping when the
-// background says so, giving up after 3 failures in a row, and the Stop button. A tiny DOM shim and
-// a stubbed chrome.runtime stand in for the browser; waits are skipped.
+// notes/notes.js with a small DOM stub
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
 
 const src = fs.readFileSync(new URL('../notes/notes.js', import.meta.url), 'utf8');
 
-// Skip the page's pauses between requests.
+// no waiting between requests
 const realSetTimeout = setTimeout;
 globalThis.setTimeout = (fn) => realSetTimeout(fn, 0);
 
@@ -53,10 +51,6 @@ async function runPage(items, answer, { stopAfter } = {}) {
             aiEnabled: true,
             skipCodechef: true,
             items,
-            usedToday: 0,
-            dailyLimit: 50,
-            reserve: 10,
-            resetsAt: Date.now(),
             repo: 'me/dsa',
           };
         }
@@ -76,13 +70,8 @@ async function runPage(items, answer, { stopAfter } = {}) {
   new Function(src)();
   await new Promise((r) => realSetTimeout(r, 20)); // first refresh()
   $('start').click();
-  for (let i = 0; i < 200 && !$('stop').disabled === false; i++)
-    await new Promise((r) => realSetTimeout(r, 5));
-  for (
-    let i = 0;
-    i < 200 && $('start').disabled === true && $('status').textContent.startsWith('Writing');
-    i++
-  )
+  // wait for the final message
+  for (let i = 0; i < 1000 && !/^(Done!|Stopped\.|Added notes)/.test($('status').textContent); i++)
     await new Promise((r) => realSetTimeout(r, 5));
   await new Promise((r) => realSetTimeout(r, 50));
   return {
@@ -110,7 +99,7 @@ assert.deepEqual(r.saves, [5, 5, 2]);
 assert.equal(r.status, 'Done! Added notes for 12 solutions.');
 assert.equal(r.kind, 'ok');
 
-// the background says stop (e.g. the daily limit): stops at once, keeps what was written
+// rate limit: stops and keeps what it has
 r = await runPage(items(10), (_it, n) =>
   n === 4 ? { ok: false, stop: true, error: 'NVIDIA rate limit reached' } : okAnswer(),
 );
@@ -119,18 +108,23 @@ assert.deepEqual(r.saves, [3]);
 assert.match(r.status, /^Added notes for 3 solutions; 1 failed\. NVIDIA rate limit reached$/);
 assert.equal(r.kind, 'error');
 
-// 3 failures in a row: gives up
+// long run
+r = await runPage(items(60), okAnswer);
+assert.equal(r.asked, 60);
+assert.equal(r.status, 'Done! Added notes for 60 solutions.');
+
+// stops after 3 failures in a row
 r = await runPage(items(10), (_it, n) => (n <= 2 ? okAnswer() : { ok: false, error: 'model failed' }));
 assert.equal(r.asked, 5);
 assert.deepEqual(r.saves, [2]);
 assert.match(r.status, /Stopped after 3 failures in a row\. Last one: model failed/);
 
-// one failure between successes doesn't stop it
+// a single failure doesn't stop it
 r = await runPage(items(4), (_it, n) => (n === 2 ? { ok: false, error: 'model failed' } : okAnswer()));
 assert.equal(r.asked, 4);
 assert.equal(r.status, 'Done! Added notes for 3 solutions; 1 failed.');
 
-// Stop button: finishes the current problem, saves, and says how to continue
+// stop button
 r = await runPage(items(10), okAnswer, { stopAfter: 3 });
 assert.equal(r.asked, 3);
 assert.deepEqual(r.saves, [3]);

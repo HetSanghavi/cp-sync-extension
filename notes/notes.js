@@ -1,9 +1,9 @@
-// Drives "AI notes for past problems": one solution at a time, saving to GitHub every few notes.
-// The background worker does the GitHub and AI work (src/background.js, notesForPastMsg).
+// Past problems page: one solution at a time, background.js does the work.
 
 const $ = (id) => document.getElementById(id);
 const SAVE_EVERY = 5;
-const MIN_GAP_MS = 3500; // at most ~17 notes a minute, well under NVIDIA's free limit (about 40 a minute)
+// NVIDIA's free limit is about 40 a minute, info.gapMs overrides this
+const MIN_GAP_MS = 3500;
 const NAMES = {
   codeforces: 'Codeforces',
   leetcode: 'LeetCode',
@@ -18,9 +18,6 @@ let stopped = false;
 const bg = (msg) => chrome.runtime.sendMessage(msg);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const label = (it) => `${NAMES[it.platform] || it.platform} ${it.id} - ${it.name} (${it.ext})`;
-const when = (t) =>
-  new Date(t).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' });
-
 function setStatus(text, kind = '') {
   $('status').textContent = text;
   $('status').className = kind;
@@ -37,9 +34,6 @@ function progress(done, total) {
   $('fill').style.width = `${total ? Math.round((done / total) * 100) : 0}%`;
 }
 
-// How many notes this run may write before stopping for the day.
-const allowance = (info) => Math.max(0, info.dailyLimit - info.reserve - info.usedToday);
-
 async function refresh() {
   const info = await bg({ type: 'notesBacklog' });
   if (!info?.ok) {
@@ -54,18 +48,20 @@ async function refresh() {
     $('start').disabled = true;
     return info;
   }
+  if (info.aiMissing) {
+    $('summary').textContent =
+      `${info.aiMissing[0].toUpperCase()}${info.aiMissing.slice(1)}. Add it in CP Sync settings (section 4), then come back.`;
+    $('settings').hidden = false;
+    $('start').disabled = true;
+    return info;
+  }
   const n = info.items.length;
   $('summary').textContent = n
     ? `${n} solution${n === 1 ? '' : 's'} in ${info.repo} ${n === 1 ? 'has' : 'have'} no AI notes yet${
         info.skipCodechef ? ' (CodeChef is skipped, as set in settings)' : ''
       }.`
     : `Every solution in ${info.repo} already has AI notes.`;
-  const left = allowance(info);
-  $('budget').textContent =
-    `Today: ${info.usedToday} of ${info.dailyLimit} AI requests used. This run can write up to ${Math.min(left, n)} ` +
-    `(${info.reserve} kept for problems you solve later today). The count resets ${when(info.resetsAt)}.`;
-  $('start').disabled = running || !n || !left;
-  if (n && !left) setStatus("Today's AI budget for past problems is used up. Come back after the reset.");
+  $('start').disabled = running || !n;
   return info;
 }
 
@@ -94,8 +90,8 @@ async function run() {
 
   try {
     const info = await refresh();
-    if (!info?.ok || !info.aiEnabled) return;
-    const items = info.items.slice(0, allowance(info));
+    if (!info?.ok || !info.aiEnabled || info.aiMissing) return;
+    const { items } = info;
     for (let i = 0; i < items.length && !stopped; i++) {
       const it = items[i];
       progress(i, items.length);
@@ -119,7 +115,8 @@ async function run() {
         }
       }
       if (pending.length >= SAVE_EVERY) await flush();
-      await sleep(Math.max(0, MIN_GAP_MS - (Date.now() - startedAt)));
+      if (i + 1 < items.length && !stopped)
+        await sleep(Math.max(0, (info.gapMs || MIN_GAP_MS) - (Date.now() - startedAt)));
     }
     await flush();
     progress(1, 1);

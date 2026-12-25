@@ -47,6 +47,12 @@
       <button id="importBtn" class="primary" hidden></button>
     </section>
 
+    <section id="aiKeyBox" class="card" hidden>
+      <strong>AI notes need an API key</strong>
+      <p id="aiKeyText" class="muted small"></p>
+      <button id="aiKeyBtn">Add a key</button>
+    </section>
+
     <section id="pastNotesBox" class="card" hidden>
       <strong>AI notes for past problems</strong>
       <p class="muted small">
@@ -63,6 +69,6 @@
       </p>
     </section>
 
-    <script src="popup.js"></script>
+    <script type="module" src="popup.js"></script>
   </body>
 </html>
