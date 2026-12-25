@@ -62,37 +62,13 @@ export function extractJson(rawText) {
   }
 }
 
-function escapeCell(s) {
-  return String(s || '—')
-    .replace(/\|/g, '\\|')
-    .replace(/\r?\n+/g, ' ')
-    .trim();
-}
-
-const UNTESTED = '> ⚠️ Written by AI and **not tested** by a judge. Check it before relying on it.';
-
-function solutionSection(title, sol, whyLabel, lang) {
-  const lines = [
-    `## ${title}`,
-    '',
-    `- **Approach:** ${sol.name || 'Approach'}`,
-    `- **Time Complexity:** \`${sol.timeComplexity || 'N/A'}\``,
-    `- **Space Complexity:** \`${sol.spaceComplexity || 'N/A'}\``,
-  ];
-  if (sol.explanation) lines.push(`- **${whyLabel}:** ${sol.explanation}`);
-  if (sol.code) lines.push('', UNTESTED, '', ...codeBlock(sol.code, lang));
-  return lines;
-}
-
 export function formatRevisionMarkdown(problem, analysis) {
   const { platformName, problemId, name, url, difficulty, topics = [], language, ext, code } = problem;
 
-  const isOptimal = Boolean(analysis?.isOptimal);
+  // Only your own code is explained. The AI no longer writes code or suggests other solutions: in testing
+  // its own code was wrong or too slow about 1 time in 6, and it often called slow code optimal.
   const userApproach = analysis?.userApproach || {};
-  const optimal = analysis?.optimalSolution || {};
-  const slower = analysis?.alternativeSolution || {};
   const thinking = Array.isArray(analysis?.thinkingProcess) ? analysis.thinkingProcess.filter(Boolean) : [];
-  const alternatives = Array.isArray(analysis?.alternativeApproaches) ? analysis.alternativeApproaches : [];
   const takeaways = Array.isArray(analysis?.keyTakeaways) ? analysis.keyTakeaways : [];
   const lang = langFor(ext, language);
 
@@ -111,7 +87,7 @@ export function formatRevisionMarkdown(problem, analysis) {
     '',
     '---',
     '',
-    `## ${n++}. Your Solution${isOptimal ? ' (Optimal)' : ''}`,
+    `## ${n++}. Your Solution`,
     '',
     `- **Approach:** ${userApproach.name || 'Submitted Solution'}`,
     `- **Time Complexity:** \`${userApproach.timeComplexity || 'N/A'}\``,
@@ -123,30 +99,6 @@ export function formatRevisionMarkdown(problem, analysis) {
   if (thinking.length) {
     lines.push('', '---', '', `## ${n++}. How You Thought About It`, '', '_Reconstructed by the AI from your code._', '');
     thinking.forEach((step, i) => lines.push(`${i + 1}. ${String(step).trim()}`));
-  }
-
-  // Not optimal: show the optimal solution. Already optimal: show a slower one that still gets AC.
-  if (!isOptimal && (optimal.code || optimal.explanation)) {
-    lines.push('', '---', '', ...solutionSection(`${n++}. Optimal Solution`, optimal, 'Why it is better', lang));
-  } else if (isOptimal && (slower.code || slower.explanation)) {
-    lines.push(
-      '',
-      '---',
-      '',
-      ...solutionSection(`${n++}. Another Way (slower, still accepted)`, slower, 'How it works', lang),
-    );
-  }
-
-  lines.push('', '---', '', `## ${n++}. Other Approaches`, '');
-  if (alternatives.length) {
-    lines.push('| Approach | Time | Space | Idea / Trade-off |', '|---|---|---|---|');
-    for (const alt of alternatives) {
-      lines.push(
-        `| **${escapeCell(alt.name)}** | \`${escapeCell(alt.timeComplexity)}\` | \`${escapeCell(alt.spaceComplexity)}\` | ${escapeCell(alt.explanation)} |`,
-      );
-    }
-  } else {
-    lines.push('No other approaches suggested for this problem.');
   }
 
   if (takeaways.length) {

@@ -136,11 +136,10 @@ app.post('/api/analyze', async (req, res) => {
       const rawContent = await callGroq(model, prompt, apiKey, Math.min(PER_MODEL_MS, left));
       const analysis = extractJson(rawContent);
       const markdown = formatRevisionMarkdown(problem, analysis);
-      console.log(`[AI] Done (${model}, isOptimal=${Boolean(analysis.isOptimal)})`);
+      console.log(`[AI] Done (${model})`);
       return res.json({
         success: true,
         modelUsed: model,
-        isOptimal: Boolean(analysis.isOptimal),
         requestsUsed,
         markdown,
       });

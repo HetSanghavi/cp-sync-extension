@@ -25,46 +25,25 @@ ${fence}
 
 JSON structure:
 {
-  "isOptimal": boolean,
   "userApproach": {
     "name": "short name of the user's approach",
-    "timeComplexity": "e.g. O(n)",
-    "spaceComplexity": "e.g. O(n)",
-    "summary": "1-2 sentences on how the user's code works"
+    "summary": "1-2 sentences on how the user's code works",
+    "costBreakdown": [
+      "one short line per part of the code with its cost, e.g. \"sort a: O(n log n) time\", \"q queries, each a set lookup: O(q log n) time\", \"vis array re-created for each BFS and freed after it: O(n) memory at a time\""
+    ],
+    "timeComplexity": "the total of costBreakdown, e.g. O(n log n + q log n)",
+    "spaceComplexity": "the peak memory from costBreakdown, e.g. O(n)"
   },
   "thinkingProcess": [
     "3 to 6 short steps reconstructing how the user most likely reasoned their way to this code: the key observation first, then each decision in order"
-  ],
-  "optimalSolution": {
-    "name": "approach name",
-    "timeComplexity": "e.g. O(n)",
-    "spaceComplexity": "e.g. O(1)",
-    "explanation": "why it beats the user's code",
-    "code": "complete solution"
-  },
-  "alternativeSolution": {
-    "name": "approach name",
-    "timeComplexity": "e.g. O(n^2)",
-    "spaceComplexity": "e.g. O(1)",
-    "explanation": "how it works and why it is slower or simpler than the user's code",
-    "code": "complete solution"
-  },
-  "alternativeApproaches": [
-    {
-      "name": "approach name",
-      "timeComplexity": "e.g. O(n log n)",
-      "spaceComplexity": "e.g. O(1)",
-      "explanation": "1-2 sentences on the idea and its trade-off"
-    }
   ],
   "keyTakeaways": ["short revision bullet", "short revision bullet"]
 }
 
 Rules:
-1. "isOptimal" is true when the user's code already has the best known time and space complexity for this problem.
-2. If "isOptimal" is false: fill "optimalSolution" with a complete optimal solution, and set "alternativeSolution" to null.
-3. If "isOptimal" is true: set "optimalSolution" to null, and fill "alternativeSolution" with a DIFFERENT approach that is less optimal but still correct and would still be Accepted within the problem's limits (for example a slower brute force, or a simpler data structure). Never repeat the user's own approach there.
-4. Every "code" field must be a complete submission in the SAME language as the user's code, reading input and printing output the same way the user's code does.
-5. "thinkingProcess" must follow what is visible in the user's code; don't invent steps the code doesn't show.
-6. Include 1 to 3 "alternativeApproaches" that differ from both the user's code and the solution you wrote.`;
+1. Explain ONLY the user's own code. Do not write any code, and do not suggest other solutions, approaches or optimizations.
+2. "timeComplexity" and "spaceComplexity" are those of the user's code as written, in terms of the problem's input sizes. Count the real cost of each library call and name containers by what they are: C++ map, set and multiset (and Java TreeMap and TreeSet) are balanced trees with O(log n) operations, not hash tables; C++ unordered_map and unordered_set, Java HashMap and HashSet, and Python dict and set are hash tables. Add up every part of the code, not just its main loop: sorting, precomputation (sieves, tables, factorials) even when it runs up to a fixed limit, and the cost of every helper called inside a loop (for example modular exponentiation is O(log MOD), gcd is O(log) of its arguments, every priority_queue push and pop is O(log n), and a union-find without path compression is O(log n) per find). Read the body of every helper function the code defines (such as find or check) and count its loops instead of assuming O(1). Comparing or copying a string of length L costs O(L), so each lookup in a set or map with string keys costs O(L log n). Write "costBreakdown" first, covering every loop, container operation and helper call, then take "timeComplexity" and "spaceComplexity" from it.
+3. "spaceComplexity" is the peak memory in use at any one time: memory that is freed or re-created inside a loop counts once, a table counts by the part the input can fill (dp[101][101] used for n, m <= 100 is O(n*m), and a [S][S] table with S = sqrt(N) is O(N)), and recursion adds only its maximum depth.
+4. "thinkingProcess" must follow what is visible in the user's code; don't invent steps the code doesn't show.
+5. "keyTakeaways" are 2 to 4 short bullets to remember when revising this solution: the key idea, edge cases it handles, pitfalls it avoids. Don't say whether the code is optimal.`;
 }

@@ -102,10 +102,9 @@ With AI notes on, every new accepted solution also gets a revision note, written
 
 - your approach and its time and space complexity
 - **how you probably thought about it**, step by step (reconstructed from your code)
-- the **optimal solution** if yours isn't optimal, or, if yours already is, **a slower solution that still gets AC**
-- a table of other approaches, and key takeaways
+- key takeaways to remember when revising
 
-The AI's code is **not tested by a judge**. On hard problems (around 1900+ on Codeforces) treat it as a hint, not a verified solution; explaining your own accepted code is far more reliable than writing new code.
+The notes only explain **your own** accepted code. The AI doesn't write new code or suggest other solutions: in a test on 30 Codeforces problems (rated 800 to 1000) it described every solution's complexity correctly, but its own code was wrong or too slow about 1 time in 6, and it called slow code "optimal" 5 times out of 9. Explaining your own code is far more reliable: in a later test on 300 Codeforces problems rated 800 to 2200 it got the time and space complexity right 297 times. The 3 misses each left out a hidden cost (a log factor or a lookup table) or missed a shortcut in the code, so treat the complexity as a strong hint, not a proof.
 
 ### Setting it up
 

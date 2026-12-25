@@ -29,9 +29,6 @@ const base = {
     'Both parts must be even, so w must be even.',
     'w = 2 only splits into 1 + 1, so exclude it.',
   ],
-  alternativeApproaches: [
-    { name: 'Brute force', timeComplexity: 'O(w)', spaceComplexity: 'O(1)', explanation: 'Try every split.' },
-  ],
   keyTakeaways: ['Check the smallest cases.'],
 };
 
@@ -41,67 +38,54 @@ test('code fences are always longer than any backticks inside the code', () => {
   assert.equal(fenceFor('``````'), '```````');
 });
 
-test('already optimal: the note shows a slower solution that still gets AC, not an "optimal" one', () => {
+test('the note explains only your code: your solution, how you thought about it, takeaways', () => {
+  const md = formatRevisionMarkdown(problem, base);
+  assert.match(md, /^# 4A - Watermelon$/m);
+  assert.match(md, /^## 1\. Your Solution$/m);
+  assert.match(md, /- \*\*Time Complexity:\*\* `O\(1\)`/);
+  assert.match(md, /^## 2\. How You Thought About It$/m);
+  assert.match(md, /_Reconstructed by the AI from your code\._\n\n1\. Both parts must be even/);
+  assert.match(md, /^## 3\. Key Revision Takeaways$/m);
+  assert.equal((md.match(/^```cpp$/gm) || []).length, 1, 'only your own code is shown');
+});
+
+test('an answer in the old format still gives a note without AI-written code or an "optimal" label', () => {
   const md = formatRevisionMarkdown(problem, {
     ...base,
     isOptimal: true,
-    optimalSolution: null,
-    alternativeSolution: {
-      name: 'Try every split',
-      timeComplexity: 'O(w)',
-      spaceComplexity: 'O(1)',
-      explanation: 'Loops over a = 2, 4, ... and checks w - a is even and positive.',
-      code: 'int main(){ /* loop */ }',
-    },
+    optimalSolution: { name: 'Parity', code: 'int main(){ /* optimal */ }' },
+    alternativeSolution: { name: 'Try every split', code: 'int main(){ /* slower */ }' },
+    alternativeApproaches: [{ name: 'Brute force', timeComplexity: 'O(w)' }],
   });
-  assert.match(md, /^# 4A - Watermelon$/m);
-  assert.match(md, /^## 1\. Your Solution \(Optimal\)$/m);
-  assert.match(md, /^## 2\. How You Thought About It$/m);
-  assert.match(md, /_Reconstructed by the AI from your code\._\n\n1\. Both parts must be even/);
-  assert.match(md, /^## 3\. Another Way \(slower, still accepted\)$/m);
-  assert.match(md, /not tested\*\* by a judge[\s\S]*```cpp\nint main\(\)\{ \/\* loop \*\/ \}\n```/);
-  assert.doesNotMatch(md, /Optimal Solution/);
-  assert.match(md, /^## 4\. Other Approaches$/m);
-  assert.match(md, /^## 5\. Key Revision Takeaways$/m);
-});
-
-test('not optimal: the note shows the optimal solution and no slower one', () => {
-  const md = formatRevisionMarkdown(problem, {
-    ...base,
-    isOptimal: false,
-    optimalSolution: {
-      name: 'Parity',
-      timeComplexity: 'O(1)',
-      spaceComplexity: 'O(1)',
-      explanation: 'Constant time.',
-      code: 'int main(){}',
-    },
-    alternativeSolution: null,
-  });
-  assert.match(md, /^## 1\. Your Solution$/m);
-  assert.match(md, /^## 3\. Optimal Solution$/m);
-  assert.match(md, /\*\*Why it is better:\*\* Constant time\./);
-  assert.doesNotMatch(md, /Another Way/);
+  assert.doesNotMatch(md, /Optimal|Another Way|Other Approaches|not tested|\/\* (optimal|slower) \*\//);
+  assert.match(md, /^## 3\. Key Revision Takeaways$/m);
 });
 
 test("your code can't break the note's code block, even if it contains ```", () => {
   const tricky = { ...problem, ext: 'js', code: 'const s = `\n```\n`;\nconsole.log(s);' };
-  const md = formatRevisionMarkdown(tricky, { ...base, isOptimal: true });
+  const md = formatRevisionMarkdown(tricky, base);
   assert.ok(md.includes('````javascript\nconst s = `\n```\n`;\nconsole.log(s);\n````'), md);
 });
 
 test('missing pieces of the AI answer are handled', () => {
-  const md = formatRevisionMarkdown(problem, { isOptimal: true });
+  const md = formatRevisionMarkdown(problem, {});
   assert.match(md, /Submitted Solution/);
-  assert.match(md, /No other approaches suggested/);
-  assert.doesNotMatch(md, /How You Thought About It/);
+  assert.doesNotMatch(md, /How You Thought About It|Key Revision Takeaways/);
 });
 
-test('the prompt asks for the slower-but-accepted solution and the thinking steps', () => {
+test('the prompt asks only about your code: no new code, no other solutions, no "optimal" verdict', () => {
   const p = buildPrompt(problem);
+  assert.match(p, /"userApproach"/);
   assert.match(p, /"thinkingProcess"/);
-  assert.match(p, /"alternativeSolution"/);
-  assert.match(p, /less optimal but still correct and would still be Accepted/);
-  assert.match(p, /Never repeat the user's own approach/);
+  assert.match(p, /"keyTakeaways"/);
+  assert.match(p, /Do not write any code/);
+  assert.match(
+    p,
+    /C\+\+ map, set and multiset .* are balanced trees with O\(log n\) operations, not hash tables/,
+  );
+  assert.match(p, /Add up every part of the code, not just its main loop/);
+  assert.match(p, /"costBreakdown"/);
+  assert.match(p, /peak memory in use at any one time/);
+  assert.doesNotMatch(p, /isOptimal|optimalSolution|alternativeSolution|alternativeApproaches/);
   assert.ok(p.includes(problem.code));
 });
